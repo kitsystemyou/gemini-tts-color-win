@@ -1,0 +1,18 @@
+[package]
+name = "gemini-tts-color-win"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+description = "Windows native Gemini TTS Colors desktop application built in pure Rust with Amaterasu"
+repository = "https://github.com/kitsystemyou/gemini-tts-color-win"
+
+[dependencies]
+amaterasu = { git = "https://github.com/kitsystemyou/amaterasu", branch = "main" }
+base64 = "0.22"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+ureq = { version = "2.12", default-features = false, features = ["tls", "json"] }
+
+[dev-dependencies]
+tempfile = "3.15"
