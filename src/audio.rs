@@ -419,6 +419,11 @@ mod winmm {
         handle: Option<thread::JoinHandle<()>>,
     }
 
+    // SAFETY: ActiveSession owns both the heap-allocated WAVEHDR and its backing PCM buffer,
+    // is protected by a Mutex, and calls shutdown() (waveOutReset + thread join + unprepare)
+    // before dropping the buffer.
+    unsafe impl Send for ActiveSession {}
+
     impl ActiveSession {
         fn shutdown(&mut self) {
             self.cancel.store(true, Ordering::SeqCst);
