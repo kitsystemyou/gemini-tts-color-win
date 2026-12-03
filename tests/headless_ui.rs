@@ -38,8 +38,10 @@ fn headless_ui_a11y_presets_tags_and_voice_filter() {
     session.assert_a11y_label("edit-api-key-btn", "APIキーを編集");
     session.assert_a11y_label("single-voice-list", "30種類のボイス一覧");
 
-    // 2. Filter voices by search query
+    // 2. Filter voices by search query without churning TextInput props
     session.type_text("voice-search-input", "Enceladus");
+    assert_eq!(session.state().voice_search.get(), "Enceladus");
+    assert_eq!(session.state().voice_search.seed_rev.get(), 0);
     let list_node = session.node("single-voice-list").expect("voice list");
     assert_eq!(list_node.props.items.len(), 1);
     assert!(list_node.props.items[0].contains("Enceladus"));
@@ -49,7 +51,9 @@ fn headless_ui_a11y_presets_tags_and_voice_filter() {
     assert_eq!(session.state().selected_voice.get(), "Enceladus");
 
     // 3. Apply podcast preset -> switches to multi-speaker Anya & Liam and fills 5 lines
+    let prev_script_rev = session.state().script_line_buf.seed_rev.get();
     session.click("preset-btn-podcast");
+    assert!(session.state().script_line_buf.seed_rev.get() > prev_script_rev);
     assert!(session.state().is_multi_speaker.get());
     assert_eq!(session.state().multi_speakers.get().len(), 2);
     assert_eq!(session.state().multi_speakers.get()[0].speaker, "Anya");

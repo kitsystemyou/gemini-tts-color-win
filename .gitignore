@@ -1,4 +1,5 @@
 /target
+/dist
 .env
 *.wav
 .DS_Store

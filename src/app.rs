@@ -7,7 +7,7 @@ use amaterasu::prelude::*;
 use crate::audio::{PLAYBACK_SPEEDS, compute_waveform_sparkline, format_time, wav_to_i16_samples};
 use crate::gemini::{AVAILABLE_MODELS, LANGUAGE_OPTIONS, SpeakerConfig};
 use crate::presets::{AudioTagCategory, PRESETS, find_preset, tags_for_category};
-use crate::state::{AppMsg, AppState, LeftTab, RightTab};
+use crate::state::{AppMsg, AppState, InputBuffer, LeftTab, RightTab};
 use crate::storage::{ApiKeySource, default_wav_export_filename};
 use crate::voices::{VOICE_LIST, VoiceCategory, filter_voices, find_voice};
 
@@ -165,19 +165,16 @@ fn render_header(state: &AppState, ctx: &RenderContext) -> ViewNode {
         .child(spacer());
 
     if editing {
-        let draft_sig = state.api_key_draft.clone();
         let save_state = clone_handles_for_save(state);
         let cancel_sig = state.editing_api_key.clone();
         let clear_state = clone_handles_for_clear(state);
 
         row = row
             .child(
-                text_input(state.api_key_draft.get())
-                    .key("api-key-input")
+                bound_text_input("api-key-input", &state.api_key_draft)
                     .placeholder("Google AI Studio API Key...")
                     .a11y_label("APIキー入力欄")
-                    .width(260.0)
-                    .on_change(move |txt| draft_sig.set(txt.to_string())),
+                    .width(260.0),
             )
             .child(
                 button("保存")
@@ -215,7 +212,7 @@ fn render_header(state: &AppState, ctx: &RenderContext) -> ViewNode {
                     .a11y_label("APIキーを編集")
                     .width(96.0)
                     .on_click(move || {
-                        draft_sig.set(current_key.clone());
+                        draft_sig.set_programmatic(current_key.clone());
                         edit_sig.set(true);
                     }),
             )
@@ -297,7 +294,7 @@ fn clone_handles_for_clear(state: &AppState) -> impl Fn() + 'static {
     move || match storage.clear_saved_api_key() {
         Ok(()) => {
             let (resolved, src) = storage.resolve_api_key();
-            draft.set(resolved.clone());
+            draft.set_programmatic(resolved.clone());
             api_key.set(resolved);
             key_src.set(src);
             editing.set(false);
@@ -395,7 +392,6 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
         .collect();
     model_items.push("自由入力 (カスタム)...".to_string());
 
-    let custom_sig = state.custom_model.clone();
     let is_custom = model_idx >= AVAILABLE_MODELS.len();
 
     let lang_idx = state.selected_language_idx.get();
@@ -424,11 +420,9 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
 
     if is_custom {
         panel = panel.child(
-            text_input(state.custom_model.get())
-                .key("custom-model-input")
+            bound_text_input("custom-model-input", &state.custom_model)
                 .placeholder("例: gemini-3.8-flash-tts-preview")
-                .a11y_label("カスタムモデルID")
-                .on_change(move |s| custom_sig.set(s.to_string())),
+                .a11y_label("カスタムモデルID"),
         );
     }
 
@@ -474,7 +468,6 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
 
     if !is_multi {
         let search_val = state.voice_search.get();
-        let search_sig = state.voice_search.clone();
         let cat = state.voice_category.get();
         let cat_sig = state.voice_category.clone();
         let filtered = filter_voices(&search_val, cat);
@@ -503,12 +496,10 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
                 h_stack()
                     .gap(6.0)
                     .child(
-                        text_input(search_val)
-                            .key("voice-search-input")
+                        bound_text_input("voice-search-input", &state.voice_search)
                             .placeholder("声の名前・特徴で検索...")
                             .a11y_label("ボイス検索")
-                            .flex_grow(1.0)
-                            .on_change(move |s| search_sig.set(s.to_string())),
+                            .flex_grow(1.0),
                     )
                     .child(
                         button(format!("分類: {}", cat.label()))
@@ -548,10 +539,14 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
             .collect();
 
         let sp_idx_sig = state.selected_speaker_idx.clone();
+        let sp_select_list = state.multi_speakers.clone();
+        let sp_select_buf = state.speaker_name_buf.clone();
         let sp_add_sig = state.multi_speakers.clone();
         let sp_add_idx_sig = state.selected_speaker_idx.clone();
+        let sp_add_buf = state.speaker_name_buf.clone();
         let sp_del_sig = state.multi_speakers.clone();
         let sp_del_idx_sig = state.selected_speaker_idx.clone();
+        let sp_del_buf = state.speaker_name_buf.clone();
         let banner_for_del = state.status_banner.clone();
 
         let current_sp = speakers.get(sel_sp_idx).cloned().unwrap_or(SpeakerConfig {
@@ -559,6 +554,7 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
             voice_name: "Kore".to_string(),
         });
         let sp_name_sig = state.multi_speakers.clone();
+        let sp_name_buf_cb = state.speaker_name_buf.clone();
         let sp_voice_sig = state.multi_speakers.clone();
         let voice_list_items: Vec<String> = VOICE_LIST
             .iter()
@@ -579,7 +575,13 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
                     .a11y_label("複数話者リスト")
                     .selected(Some(sel_sp_idx))
                     .height(100.0)
-                    .on_select(move |idx| sp_idx_sig.set(idx)),
+                    .on_select(move |idx| {
+                        sp_idx_sig.set(idx);
+                        let name = sp_select_list
+                            .with(|l| l.get(idx).map(|s| s.speaker.clone()))
+                            .unwrap_or_default();
+                        sp_select_buf.set_programmatic(name);
+                    }),
             )
             .child(
                 h_stack()
@@ -591,17 +593,20 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
                             .width(140.0)
                             .on_click(move || {
                                 let mut new_len = 0;
+                                let mut new_name = String::new();
                                 sp_add_sig.update(|list| {
                                     let idx = list.len();
                                     let voice = VOICE_LIST[idx % VOICE_LIST.len()].name;
+                                    new_name = format!("Speaker {}", idx + 1);
                                     list.push(SpeakerConfig {
-                                        speaker: format!("Speaker {}", idx + 1),
+                                        speaker: new_name.clone(),
                                         voice_name: voice.to_string(),
                                     });
                                     new_len = list.len();
                                 });
                                 if new_len > 0 {
                                     sp_add_idx_sig.set(new_len - 1);
+                                    sp_add_buf.set_programmatic(new_name);
                                 }
                             }),
                     )
@@ -623,7 +628,12 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
                                 sp_del_sig.update(|list| {
                                     list.remove(rm);
                                 });
-                                sp_del_idx_sig.set(rm.saturating_sub(1));
+                                let next_idx = rm.saturating_sub(1);
+                                sp_del_idx_sig.set(next_idx);
+                                let next_name = sp_del_sig
+                                    .with(|l| l.get(next_idx).map(|s| s.speaker.clone()))
+                                    .unwrap_or_default();
+                                sp_del_buf.set_programmatic(next_name);
                             }),
                     ),
             )
@@ -633,11 +643,11 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
                     .align_items(AlignItems::Center)
                     .child(label("話者名:").width(70.0))
                     .child(
-                        text_input(current_sp.speaker)
-                            .key("speaker-name-input")
+                        bound_text_input("speaker-name-input", &state.speaker_name_buf)
                             .a11y_label("選択中の話者名")
                             .flex_grow(1.0)
                             .on_change(move |txt| {
+                                sp_name_buf_cb.on_user_type(txt);
                                 sp_name_sig.update(|list| {
                                     if let Some(entry) = list.get_mut(sel_sp_idx) {
                                         entry.speaker = txt.to_string();
@@ -668,12 +678,6 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
 }
 
 fn render_left_director(state: &AppState) -> ViewNode {
-    let style_sig = state.director_style.clone();
-    let pacing_sig = state.director_pacing.clone();
-    let accent_sig = state.director_accent.clone();
-    let scene_sig = state.scene.clone();
-    let profile_sig = state.audio_profile.clone();
-
     let clr_style = state.director_style.clone();
     let clr_pacing = state.director_pacing.clone();
     let clr_accent = state.director_accent.clone();
@@ -687,43 +691,33 @@ fn render_left_director(state: &AppState) -> ViewNode {
         .child(label("Gemini に演技指導を与えて表現力を高めます (任意入力)").key("director-hint"))
         .child(label("演技スタイル・感情 (Style & Emotion)"))
         .child(
-            text_input(state.director_style.get())
-                .key("director-style-input")
+            bound_text_input("director-style-input", &state.director_style)
                 .placeholder("例: 満面の笑みで親しみやすく")
-                .a11y_label("演技スタイル入力")
-                .on_change(move |s| style_sig.set(s.to_string())),
+                .a11y_label("演技スタイル入力"),
         )
         .child(label("発話テンポ・間 (Pacing)"))
         .child(
-            text_input(state.director_pacing.get())
-                .key("director-pacing-input")
+            bound_text_input("director-pacing-input", &state.director_pacing)
                 .placeholder("例: テンポよく早口で")
-                .a11y_label("発話テンポ入力")
-                .on_change(move |s| pacing_sig.set(s.to_string())),
+                .a11y_label("発話テンポ入力"),
         )
         .child(label("アクセント・話者属性 (Accent & Persona)"))
         .child(
-            text_input(state.director_accent.get())
-                .key("director-accent-input")
+            bound_text_input("director-accent-input", &state.director_accent)
                 .placeholder("例: 丁寧な標準日本語アナウンサー")
-                .a11y_label("アクセント入力")
-                .on_change(move |s| accent_sig.set(s.to_string())),
+                .a11y_label("アクセント入力"),
         )
         .child(label("シーン・環境設定 (The Scene)"))
         .child(
-            text_input(state.scene.get())
-                .key("director-scene-input")
+            bound_text_input("director-scene-input", &state.scene)
                 .placeholder("例: 賑やかな朝のラジオ生放送スタジオ")
-                .a11y_label("シーン設定入力")
-                .on_change(move |s| scene_sig.set(s.to_string())),
+                .a11y_label("シーン設定入力"),
         )
         .child(label("キャラクター像 (Audio Profile)"))
         .child(
-            text_input(state.audio_profile.get())
-                .key("director-profile-input")
+            bound_text_input("director-profile-input", &state.audio_profile)
                 .placeholder("例: 20代の好奇心旺盛なテック解説者")
-                .a11y_label("キャラクター像入力")
-                .on_change(move |s| profile_sig.set(s.to_string())),
+                .a11y_label("キャラクター像入力"),
         )
         .child(spacer())
         .child(
@@ -732,11 +726,11 @@ fn render_left_director(state: &AppState) -> ViewNode {
                 .a11y_label("演出設定をクリア")
                 .width(200.0)
                 .on_click(move || {
-                    clr_style.set(String::new());
-                    clr_pacing.set(String::new());
-                    clr_accent.set(String::new());
-                    clr_scene.set(String::new());
-                    clr_profile.set(String::new());
+                    clr_style.set_programmatic("");
+                    clr_pacing.set_programmatic("");
+                    clr_accent.set_programmatic("");
+                    clr_scene.set_programmatic("");
+                    clr_profile.set_programmatic("");
                     clr_banner.set("ディレクター演出設定をクリアしました。".to_string());
                 }),
         )
@@ -753,21 +747,12 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
 
     let use_top_p = state.use_top_p.get();
     let use_top_p_sig = state.use_top_p.clone();
-    let top_p_sig = state.top_p_input.clone();
-
-    let top_k_sig = state.top_k_input.clone();
-    let seed_sig = state.seed_input.clone();
 
     let use_pp = state.use_presence_penalty.get();
     let use_pp_sig = state.use_presence_penalty.clone();
-    let pp_sig = state.presence_penalty_input.clone();
 
     let use_fp = state.use_frequency_penalty.get();
     let use_fp_sig = state.use_frequency_penalty.clone();
-    let fp_sig = state.frequency_penalty_input.clone();
-
-    let max_tok_sig = state.max_tokens_input.clone();
-    let sys_sig = state.system_instruction.clone();
 
     let rst_temp = state.temperature.clone();
     let rst_temp_in = state.temp_input.clone();
@@ -798,16 +783,15 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                         .on_click(move || {
                             let next = (temp_dec.get() - 0.05).clamp(0.0, 2.0);
                             temp_dec.set(next);
-                            temp_dec_str.set(format!("{next:.2}"));
+                            temp_dec_str.set_programmatic(format!("{next:.2}"));
                         }),
                 )
                 .child(
-                    text_input(state.temp_input.get())
-                        .key("temp-input")
+                    bound_text_input("temp-input", &state.temp_input)
                         .a11y_label("Temperature 数値")
                         .width(80.0)
                         .on_change(move |s| {
-                            temp_txt.set(s.to_string());
+                            temp_txt.on_user_type(s);
                             if let Ok(v) = s.trim().parse::<f32>() {
                                 temp_val_sig.set(v.clamp(0.0, 2.0));
                             }
@@ -820,7 +804,7 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                         .on_click(move || {
                             let next = (temp_inc.get() + 0.05).clamp(0.0, 2.0);
                             temp_inc.set(next);
-                            temp_inc_str.set(format!("{next:.2}"));
+                            temp_inc_str.set_programmatic(format!("{next:.2}"));
                         }),
                 ),
         )
@@ -836,12 +820,10 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                         .on_toggle(move |checked| use_top_p_sig.set(checked)),
                 )
                 .child(
-                    text_input(state.top_p_input.get())
-                        .key("top-p-input")
+                    bound_text_input("top-p-input", &state.top_p_input)
                         .a11y_label("Top-P 値")
                         .disabled(!use_top_p)
-                        .flex_grow(1.0)
-                        .on_change(move |s| top_p_sig.set(s.to_string())),
+                        .flex_grow(1.0),
                 ),
         )
         .child(
@@ -850,12 +832,10 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 .align_items(AlignItems::Center)
                 .child(label("Top-K (1..64):").width(150.0))
                 .child(
-                    text_input(state.top_k_input.get())
-                        .key("top-k-input")
+                    bound_text_input("top-k-input", &state.top_k_input)
                         .placeholder("未指定")
                         .a11y_label("Top-K 値")
-                        .flex_grow(1.0)
-                        .on_change(move |s| top_k_sig.set(s.to_string())),
+                        .flex_grow(1.0),
                 ),
         )
         .child(
@@ -864,12 +844,10 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 .align_items(AlignItems::Center)
                 .child(label("Seed (整数):").width(150.0))
                 .child(
-                    text_input(state.seed_input.get())
-                        .key("seed-input")
+                    bound_text_input("seed-input", &state.seed_input)
                         .placeholder("未指定")
                         .a11y_label("Seed 値")
-                        .flex_grow(1.0)
-                        .on_change(move |s| seed_sig.set(s.to_string())),
+                        .flex_grow(1.0),
                 ),
         )
         .child(
@@ -884,12 +862,10 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                         .on_toggle(move |checked| use_pp_sig.set(checked)),
                 )
                 .child(
-                    text_input(state.presence_penalty_input.get())
-                        .key("pp-input")
+                    bound_text_input("pp-input", &state.presence_penalty_input)
                         .a11y_label("Presence Penalty 値")
                         .disabled(!use_pp)
-                        .flex_grow(1.0)
-                        .on_change(move |s| pp_sig.set(s.to_string())),
+                        .flex_grow(1.0),
                 ),
         )
         .child(
@@ -904,12 +880,10 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                         .on_toggle(move |checked| use_fp_sig.set(checked)),
                 )
                 .child(
-                    text_input(state.frequency_penalty_input.get())
-                        .key("fp-input")
+                    bound_text_input("fp-input", &state.frequency_penalty_input)
                         .a11y_label("Frequency Penalty 値")
                         .disabled(!use_fp)
-                        .flex_grow(1.0)
-                        .on_change(move |s| fp_sig.set(s.to_string())),
+                        .flex_grow(1.0),
                 ),
         )
         .child(
@@ -918,21 +892,17 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 .align_items(AlignItems::Center)
                 .child(label("Max Tokens:").width(150.0))
                 .child(
-                    text_input(state.max_tokens_input.get())
-                        .key("max-tokens-input")
+                    bound_text_input("max-tokens-input", &state.max_tokens_input)
                         .placeholder("未指定 (上限 16384)")
                         .a11y_label("Max Output Tokens")
-                        .flex_grow(1.0)
-                        .on_change(move |s| max_tok_sig.set(s.to_string())),
+                        .flex_grow(1.0),
                 ),
         )
         .child(label("System Instruction (システム指示)"))
         .child(
-            text_input(state.system_instruction.get())
-                .key("system-instruction-input")
+            bound_text_input("system-instruction-input", &state.system_instruction)
                 .placeholder("例: あなたはプロのナレーターです")
-                .a11y_label("System Instruction 入力")
-                .on_change(move |s| sys_sig.set(s.to_string())),
+                .a11y_label("System Instruction 入力"),
         )
         .child(spacer())
         .child(
@@ -941,17 +911,17 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 .width(240.0)
                 .on_click(move || {
                     rst_temp.set(1.0);
-                    rst_temp_in.set("1.00".to_string());
+                    rst_temp_in.set_programmatic("1.00");
                     rst_use_tp.set(false);
-                    rst_tp.set("0.95".to_string());
-                    rst_tk.set(String::new());
-                    rst_seed.set(String::new());
+                    rst_tp.set_programmatic("0.95");
+                    rst_tk.set_programmatic("");
+                    rst_seed.set_programmatic("");
                     rst_use_pp.set(false);
-                    rst_pp.set("0.0".to_string());
+                    rst_pp.set_programmatic("0.0");
                     rst_use_fp.set(false);
-                    rst_fp.set("0.0".to_string());
-                    rst_tok.set(String::new());
-                    rst_sys.set(String::new());
+                    rst_fp.set_programmatic("0.0");
+                    rst_tok.set_programmatic("");
+                    rst_sys.set_programmatic("");
                     rst_banner.set("生成パラメータを初期値に戻しました。".to_string());
                 }),
         )
@@ -1023,6 +993,8 @@ fn render_right_script(state: &AppState) -> ViewNode {
         let scene_sig = state.scene.clone();
         let lines_sig = state.script_lines.clone();
         let line_idx_sig = state.selected_line_idx.clone();
+        let line_buf_sig = state.script_line_buf.clone();
+        let sp_buf_sig = state.speaker_name_buf.clone();
         let banner_sig = state.status_banner.clone();
 
         preset_row = preset_row.child(
@@ -1036,30 +1008,37 @@ fn render_right_script(state: &AppState) -> ViewNode {
                             model_sig.set(pos);
                         }
                         if !p.director_style.is_empty() {
-                            style_sig.set(p.director_style.to_string());
+                            style_sig.set_programmatic(p.director_style);
                         }
                         if !p.director_pacing.is_empty() {
-                            pacing_sig.set(p.director_pacing.to_string());
+                            pacing_sig.set_programmatic(p.director_pacing);
                         }
                         if !p.scene.is_empty() {
-                            scene_sig.set(p.scene.to_string());
+                            scene_sig.set_programmatic(p.scene);
                         }
                         if p.is_multi_speaker {
                             multi_sig.set(true);
-                            speakers_sig.set(p.speaker_configs());
+                            let cfgs = p.speaker_configs();
+                            let first_sp =
+                                cfgs.first().map(|s| s.speaker.clone()).unwrap_or_default();
+                            speakers_sig.set(cfgs);
                             sp_idx_sig.set(0);
+                            sp_buf_sig.set_programmatic(first_sp);
                         } else {
                             multi_sig.set(false);
                             voice_sig.set(p.voice.to_string());
                         }
                         let new_lines: Vec<String> =
                             p.text.lines().map(ToString::to_string).collect();
-                        lines_sig.set(if new_lines.is_empty() {
+                        let normalized = if new_lines.is_empty() {
                             vec![String::new()]
                         } else {
                             new_lines
-                        });
+                        };
+                        let first_line = normalized.first().cloned().unwrap_or_default();
+                        lines_sig.set(normalized);
                         line_idx_sig.set(0);
+                        line_buf_sig.set_programmatic(first_line);
                         banner_sig.set(format!("プリセット「{}」を適用しました。", p.label));
                     }
                 }),
@@ -1112,6 +1091,7 @@ fn render_right_script(state: &AppState) -> ViewNode {
             let tag_str = t.tag;
             let lines_sig = state.script_lines.clone();
             let line_idx_sig = state.selected_line_idx.clone();
+            let line_buf_sig = state.script_line_buf.clone();
             let banner_sig = state.status_banner.clone();
 
             r = r.child(
@@ -1121,6 +1101,7 @@ fn render_right_script(state: &AppState) -> ViewNode {
                     .width(136.0)
                     .on_click(move || {
                         let idx = line_idx_sig.get();
+                        let mut updated_line = String::new();
                         lines_sig.update(|list| {
                             if list.is_empty() {
                                 list.push(String::new());
@@ -1132,7 +1113,9 @@ fn render_right_script(state: &AppState) -> ViewNode {
                             }
                             line.push_str(tag_str);
                             line.push(' ');
+                            updated_line = line.clone();
                         });
+                        line_buf_sig.set_programmatic(updated_line);
                         banner_sig.set(format!("タグ {tag_str} を選択行に挿入しました。"));
                     }),
             );
@@ -1157,22 +1140,29 @@ fn render_right_script(state: &AppState) -> ViewNode {
             }
         })
         .collect();
-    let current_line_text = lines.get(sel_line).cloned().unwrap_or_default();
     let char_count: usize = lines.join("\n").chars().count();
     let line_count = lines.len();
 
     let sel_sig = state.selected_line_idx.clone();
+    let sel_lines_ref = state.script_lines.clone();
+    let sel_buf_sig = state.script_line_buf.clone();
     let edit_lines_sig = state.script_lines.clone();
+    let edit_buf_sig = state.script_line_buf.clone();
     let add_lines_sig = state.script_lines.clone();
     let add_idx_sig = state.selected_line_idx.clone();
+    let add_buf_sig = state.script_line_buf.clone();
     let up_lines_sig = state.script_lines.clone();
     let up_idx_sig = state.selected_line_idx.clone();
+    let up_buf_sig = state.script_line_buf.clone();
     let down_lines_sig = state.script_lines.clone();
     let down_idx_sig = state.selected_line_idx.clone();
+    let down_buf_sig = state.script_line_buf.clone();
     let del_lines_sig = state.script_lines.clone();
     let del_idx_sig = state.selected_line_idx.clone();
+    let del_buf_sig = state.script_line_buf.clone();
     let clr_lines_sig = state.script_lines.clone();
     let clr_idx_sig = state.selected_line_idx.clone();
+    let clr_buf_sig = state.script_line_buf.clone();
 
     let mut line_actions = h_stack()
         .gap(6.0)
@@ -1187,6 +1177,7 @@ fn render_right_script(state: &AppState) -> ViewNode {
                         list.insert(pos, String::new());
                     });
                     add_idx_sig.set(insert_at);
+                    add_buf_sig.set_programmatic("");
                 }),
         )
         .child(
@@ -1196,12 +1187,15 @@ fn render_right_script(state: &AppState) -> ViewNode {
                 .on_click(move || {
                     let cur = up_idx_sig.get();
                     if cur > 0 {
+                        let mut moved = String::new();
                         up_lines_sig.update(|list| {
                             if cur < list.len() {
                                 list.swap(cur - 1, cur);
+                                moved = list[cur - 1].clone();
                             }
                         });
                         up_idx_sig.set(cur - 1);
+                        up_buf_sig.set_programmatic(moved);
                     }
                 }),
         )
@@ -1213,8 +1207,13 @@ fn render_right_script(state: &AppState) -> ViewNode {
                     let cur = down_idx_sig.get();
                     let len = down_lines_sig.with(|l| l.len());
                     if cur + 1 < len {
-                        down_lines_sig.update(|list| list.swap(cur, cur + 1));
+                        let mut moved = String::new();
+                        down_lines_sig.update(|list| {
+                            list.swap(cur, cur + 1);
+                            moved = list[cur + 1].clone();
+                        });
                         down_idx_sig.set(cur + 1);
+                        down_buf_sig.set_programmatic(moved);
                     }
                 }),
         )
@@ -1231,8 +1230,12 @@ fn render_right_script(state: &AppState) -> ViewNode {
                             list.remove(cur);
                         }
                     });
-                    let new_len = del_lines_sig.with(|l| l.len());
-                    del_idx_sig.set(cur.min(new_len.saturating_sub(1)));
+                    let next_idx = del_lines_sig.with(|l| cur.min(l.len().saturating_sub(1)));
+                    let next_text = del_lines_sig
+                        .with(|l| l.get(next_idx).cloned())
+                        .unwrap_or_default();
+                    del_idx_sig.set(next_idx);
+                    del_buf_sig.set_programmatic(next_text);
                 }),
         )
         .child(
@@ -1242,6 +1245,7 @@ fn render_right_script(state: &AppState) -> ViewNode {
                 .on_click(move || {
                     clr_lines_sig.set(vec![String::new()]);
                     clr_idx_sig.set(0);
+                    clr_buf_sig.set_programmatic("");
                 }),
         );
 
@@ -1255,6 +1259,7 @@ fn render_right_script(state: &AppState) -> ViewNode {
             let prefix = format!("{}: ", sp.speaker);
             let lines_sig = state.script_lines.clone();
             let line_idx_sig = state.selected_line_idx.clone();
+            let line_buf_sig = state.script_line_buf.clone();
             line_actions = line_actions.child(
                 button(format!("+ {}", sp.speaker))
                     .key("insert-speaker-prefix-btn")
@@ -1262,11 +1267,14 @@ fn render_right_script(state: &AppState) -> ViewNode {
                     .width(136.0)
                     .on_click(move || {
                         let idx = line_idx_sig.get();
+                        let mut updated = String::new();
                         lines_sig.update(|list| {
                             if let Some(target) = list.get_mut(idx) {
                                 *target = format!("{prefix}{target}");
+                                updated = target.clone();
                             }
                         });
+                        line_buf_sig.set_programmatic(updated);
                     }),
             );
         }
@@ -1290,14 +1298,20 @@ fn render_right_script(state: &AppState) -> ViewNode {
                 .a11y_label("読み上げ台本の行一覧")
                 .selected(Some(sel_line))
                 .flex_grow(1.0)
-                .on_select(move |idx| sel_sig.set(idx)),
+                .on_select(move |idx| {
+                    sel_sig.set(idx);
+                    let line_txt = sel_lines_ref
+                        .with(|l| l.get(idx).cloned())
+                        .unwrap_or_default();
+                    sel_buf_sig.set_programmatic(line_txt);
+                }),
         )
         .child(
-            text_input(current_line_text)
-                .key("script-line-input")
+            bound_text_input("script-line-input", &state.script_line_buf)
                 .placeholder("選択中の行を編集 (Enterは「+ 行追加」ボタンで行を増やせます)")
                 .a11y_label("選択行のテキスト入力")
                 .on_change(move |txt| {
+                    edit_buf_sig.on_user_type(txt);
                     edit_lines_sig.update(|list| {
                         if list.is_empty() {
                             list.push(String::new());
@@ -1982,6 +1996,14 @@ fn mask_key(key: &str) -> String {
         let tail: String = key.chars().skip(count - 4).collect();
         format!("••••{tail}")
     }
+}
+
+fn bound_text_input(key: impl Into<String>, buf: &InputBuffer) -> ViewNode {
+    let b = buf.clone();
+    text_input(buf.seed_text.get())
+        .key(key)
+        .tab_index(buf.seed_rev.get())
+        .on_change(move |txt| b.on_user_type(txt))
 }
 
 fn sanitize_key(s: &str) -> String {

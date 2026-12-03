@@ -13,6 +13,44 @@ use crate::presets::AudioTagCategory;
 use crate::storage::{ApiKeySource, HistoryEntry, StorageManager};
 use crate::voices::VoiceCategory;
 
+/// Separates live typed state (`value`) from rendered `TextInput` props (`seed_text`, `seed_rev`).
+///
+/// `amaterasu`'s `Win32Backend` calls `SetWindowTextW` whenever a `TextInput`'s props change,
+/// which resets the cursor and cancels active Japanese IME composition. Reading only `seed_text`
+/// and `seed_rev` during `render` ensures `SetWindowTextW` only runs on programmatic changes.
+#[derive(Clone)]
+pub struct InputBuffer {
+    pub value: Signal<String>,
+    pub seed_text: Signal<String>,
+    pub seed_rev: Signal<i32>,
+}
+
+impl InputBuffer {
+    pub fn new(initial: impl Into<String>) -> Self {
+        let s = initial.into();
+        Self {
+            value: Signal::new(s.clone()),
+            seed_text: Signal::new(s),
+            seed_rev: Signal::new(0),
+        }
+    }
+
+    pub fn get(&self) -> String {
+        self.value.get()
+    }
+
+    pub fn on_user_type(&self, text: &str) {
+        self.value.set(text.to_string());
+    }
+
+    pub fn set_programmatic(&self, text: impl Into<String>) {
+        let s = text.into();
+        self.value.set(s.clone());
+        self.seed_text.set(s);
+        self.seed_rev.update(|r| *r = r.wrapping_add(1));
+    }
+}
+
 /// Active left-pane configuration tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LeftTab {
@@ -60,49 +98,51 @@ pub struct AppState {
 
     // API Key Management
     pub api_key: Signal<String>,
-    pub api_key_draft: Signal<String>,
+    pub api_key_draft: InputBuffer,
     pub api_key_source: Signal<ApiKeySource>,
     pub editing_api_key: Signal<bool>,
     pub validating_key: Signal<bool>,
 
     // Model & Language
     pub selected_model_idx: Signal<usize>,
-    pub custom_model: Signal<String>,
+    pub custom_model: InputBuffer,
     pub selected_language_idx: Signal<usize>,
 
     // Voices & Speakers
     pub is_multi_speaker: Signal<bool>,
-    pub voice_search: Signal<String>,
+    pub voice_search: InputBuffer,
     pub voice_category: Signal<VoiceCategory>,
     pub selected_voice: Signal<String>,
     pub multi_speakers: Signal<Vec<SpeakerConfig>>,
     pub selected_speaker_idx: Signal<usize>,
+    pub speaker_name_buf: InputBuffer,
 
     // Director Notes
-    pub audio_profile: Signal<String>,
-    pub scene: Signal<String>,
-    pub director_style: Signal<String>,
-    pub director_pacing: Signal<String>,
-    pub director_accent: Signal<String>,
+    pub audio_profile: InputBuffer,
+    pub scene: InputBuffer,
+    pub director_style: InputBuffer,
+    pub director_pacing: InputBuffer,
+    pub director_accent: InputBuffer,
 
     // Generation Parameters
     pub temperature: Signal<f32>,
-    pub temp_input: Signal<String>,
+    pub temp_input: InputBuffer,
     pub use_top_p: Signal<bool>,
-    pub top_p_input: Signal<String>,
-    pub top_k_input: Signal<String>,
-    pub seed_input: Signal<String>,
+    pub top_p_input: InputBuffer,
+    pub top_k_input: InputBuffer,
+    pub seed_input: InputBuffer,
     pub use_presence_penalty: Signal<bool>,
-    pub presence_penalty_input: Signal<String>,
+    pub presence_penalty_input: InputBuffer,
     pub use_frequency_penalty: Signal<bool>,
-    pub frequency_penalty_input: Signal<String>,
-    pub max_tokens_input: Signal<String>,
-    pub system_instruction: Signal<String>,
+    pub frequency_penalty_input: InputBuffer,
+    pub max_tokens_input: InputBuffer,
+    pub system_instruction: InputBuffer,
 
     // Script Editor & Audio Tags
     pub tag_category: Signal<AudioTagCategory>,
     pub script_lines: Signal<Vec<String>>,
     pub selected_line_idx: Signal<usize>,
+    pub script_line_buf: InputBuffer,
     pub is_generating: Signal<bool>,
 
     // Player & Audio State
@@ -153,6 +193,11 @@ impl AppState {
         };
 
         let defaults = TtsRequest::default();
+        let first_speaker_name = defaults
+            .speakers
+            .first()
+            .map(|s| s.speaker.clone())
+            .unwrap_or_else(|| "Speaker 1".to_string());
 
         Self {
             tx: Rc::new(RefCell::new(None)),
@@ -165,44 +210,46 @@ impl AppState {
             status_banner: Signal::new(status_msg),
 
             api_key: Signal::new(initial_key.clone()),
-            api_key_draft: Signal::new(initial_key),
+            api_key_draft: InputBuffer::new(initial_key),
             api_key_source: Signal::new(key_source),
             editing_api_key: Signal::new(false),
             validating_key: Signal::new(false),
 
             selected_model_idx: Signal::new(0),
-            custom_model: Signal::new(String::new()),
+            custom_model: InputBuffer::new(String::new()),
             selected_language_idx: Signal::new(1), // ja-JP
 
             is_multi_speaker: Signal::new(false),
-            voice_search: Signal::new(String::new()),
+            voice_search: InputBuffer::new(String::new()),
             voice_category: Signal::new(VoiceCategory::All),
             selected_voice: Signal::new(defaults.voice_name),
             multi_speakers: Signal::new(defaults.speakers),
             selected_speaker_idx: Signal::new(0),
+            speaker_name_buf: InputBuffer::new(first_speaker_name),
 
-            audio_profile: Signal::new(String::new()),
-            scene: Signal::new(String::new()),
-            director_style: Signal::new(String::new()),
-            director_pacing: Signal::new(String::new()),
-            director_accent: Signal::new(String::new()),
+            audio_profile: InputBuffer::new(String::new()),
+            scene: InputBuffer::new(String::new()),
+            director_style: InputBuffer::new(String::new()),
+            director_pacing: InputBuffer::new(String::new()),
+            director_accent: InputBuffer::new(String::new()),
 
             temperature: Signal::new(1.0),
-            temp_input: Signal::new("1.00".to_string()),
+            temp_input: InputBuffer::new("1.00"),
             use_top_p: Signal::new(false),
-            top_p_input: Signal::new("0.95".to_string()),
-            top_k_input: Signal::new(String::new()),
-            seed_input: Signal::new(String::new()),
+            top_p_input: InputBuffer::new("0.95"),
+            top_k_input: InputBuffer::new(String::new()),
+            seed_input: InputBuffer::new(String::new()),
             use_presence_penalty: Signal::new(false),
-            presence_penalty_input: Signal::new("0.0".to_string()),
+            presence_penalty_input: InputBuffer::new("0.0"),
             use_frequency_penalty: Signal::new(false),
-            frequency_penalty_input: Signal::new("0.0".to_string()),
-            max_tokens_input: Signal::new(String::new()),
-            system_instruction: Signal::new(String::new()),
+            frequency_penalty_input: InputBuffer::new("0.0"),
+            max_tokens_input: InputBuffer::new(String::new()),
+            system_instruction: InputBuffer::new(String::new()),
 
             tag_category: Signal::new(AudioTagCategory::Emotion),
             script_lines: Signal::new(vec![String::new()]),
             selected_line_idx: Signal::new(0),
+            script_line_buf: InputBuffer::new(String::new()),
             is_generating: Signal::new(false),
 
             current_wav: Signal::new(None),
@@ -290,6 +337,7 @@ impl AppState {
             selected_voice: self.selected_voice.clone(),
             multi_speakers: self.multi_speakers.clone(),
             selected_speaker_idx: self.selected_speaker_idx.clone(),
+            speaker_name_buf: self.speaker_name_buf.clone(),
             audio_profile: self.audio_profile.clone(),
             scene: self.scene.clone(),
             director_style: self.director_style.clone(),
@@ -309,6 +357,7 @@ impl AppState {
             system_instruction: self.system_instruction.clone(),
             script_lines: self.script_lines.clone(),
             selected_line_idx: self.selected_line_idx.clone(),
+            script_line_buf: self.script_line_buf.clone(),
         }
     }
 
@@ -342,27 +391,27 @@ impl AppState {
 pub struct RequestHandles {
     pub script_lines: Signal<Vec<String>>,
     pub selected_model_idx: Signal<usize>,
-    pub custom_model: Signal<String>,
+    pub custom_model: InputBuffer,
     pub selected_language_idx: Signal<usize>,
     pub is_multi_speaker: Signal<bool>,
     pub selected_voice: Signal<String>,
     pub multi_speakers: Signal<Vec<SpeakerConfig>>,
-    pub scene: Signal<String>,
-    pub audio_profile: Signal<String>,
-    pub director_style: Signal<String>,
-    pub director_pacing: Signal<String>,
-    pub director_accent: Signal<String>,
-    pub system_instruction: Signal<String>,
+    pub scene: InputBuffer,
+    pub audio_profile: InputBuffer,
+    pub director_style: InputBuffer,
+    pub director_pacing: InputBuffer,
+    pub director_accent: InputBuffer,
+    pub system_instruction: InputBuffer,
     pub temperature: Signal<f32>,
     pub use_top_p: Signal<bool>,
-    pub top_p_input: Signal<String>,
-    pub top_k_input: Signal<String>,
-    pub seed_input: Signal<String>,
+    pub top_p_input: InputBuffer,
+    pub top_k_input: InputBuffer,
+    pub seed_input: InputBuffer,
     pub use_presence_penalty: Signal<bool>,
-    pub presence_penalty_input: Signal<String>,
+    pub presence_penalty_input: InputBuffer,
     pub use_frequency_penalty: Signal<bool>,
-    pub frequency_penalty_input: Signal<String>,
-    pub max_tokens_input: Signal<String>,
+    pub frequency_penalty_input: InputBuffer,
+    pub max_tokens_input: InputBuffer,
 }
 
 impl RequestHandles {
@@ -445,41 +494,43 @@ impl RequestHandles {
 #[derive(Clone)]
 pub struct RestoreHandles {
     pub selected_model_idx: Signal<usize>,
-    pub custom_model: Signal<String>,
+    pub custom_model: InputBuffer,
     pub selected_language_idx: Signal<usize>,
     pub is_multi_speaker: Signal<bool>,
     pub selected_voice: Signal<String>,
     pub multi_speakers: Signal<Vec<SpeakerConfig>>,
     pub selected_speaker_idx: Signal<usize>,
-    pub audio_profile: Signal<String>,
-    pub scene: Signal<String>,
-    pub director_style: Signal<String>,
-    pub director_pacing: Signal<String>,
-    pub director_accent: Signal<String>,
+    pub speaker_name_buf: InputBuffer,
+    pub audio_profile: InputBuffer,
+    pub scene: InputBuffer,
+    pub director_style: InputBuffer,
+    pub director_pacing: InputBuffer,
+    pub director_accent: InputBuffer,
     pub temperature: Signal<f32>,
-    pub temp_input: Signal<String>,
+    pub temp_input: InputBuffer,
     pub use_top_p: Signal<bool>,
-    pub top_p_input: Signal<String>,
-    pub top_k_input: Signal<String>,
-    pub seed_input: Signal<String>,
+    pub top_p_input: InputBuffer,
+    pub top_k_input: InputBuffer,
+    pub seed_input: InputBuffer,
     pub use_presence_penalty: Signal<bool>,
-    pub presence_penalty_input: Signal<String>,
+    pub presence_penalty_input: InputBuffer,
     pub use_frequency_penalty: Signal<bool>,
-    pub frequency_penalty_input: Signal<String>,
-    pub max_tokens_input: Signal<String>,
-    pub system_instruction: Signal<String>,
+    pub frequency_penalty_input: InputBuffer,
+    pub max_tokens_input: InputBuffer,
+    pub system_instruction: InputBuffer,
     pub script_lines: Signal<Vec<String>>,
     pub selected_line_idx: Signal<usize>,
+    pub script_line_buf: InputBuffer,
 }
 
 impl RestoreHandles {
     pub fn apply(&self, req: &TtsRequest) {
         if let Some(pos) = AVAILABLE_MODELS.iter().position(|m| m.id == req.model) {
             self.selected_model_idx.set(pos);
-            self.custom_model.set(String::new());
+            self.custom_model.set_programmatic(String::new());
         } else {
             self.selected_model_idx.set(AVAILABLE_MODELS.len());
-            self.custom_model.set(req.model.clone());
+            self.custom_model.set_programmatic(req.model.clone());
         }
 
         if let Some(lang_pos) = LANGUAGE_OPTIONS
@@ -494,54 +545,66 @@ impl RestoreHandles {
         if !req.speakers.is_empty() {
             self.multi_speakers.set(req.speakers.clone());
             self.selected_speaker_idx.set(0);
+            self.speaker_name_buf
+                .set_programmatic(req.speakers[0].speaker.clone());
         }
 
-        self.audio_profile.set(req.audio_profile.clone());
-        self.scene.set(req.scene.clone());
-        self.director_style.set(req.director_style.clone());
-        self.director_pacing.set(req.director_pacing.clone());
-        self.director_accent.set(req.director_accent.clone());
+        self.audio_profile
+            .set_programmatic(req.audio_profile.clone());
+        self.scene.set_programmatic(req.scene.clone());
+        self.director_style
+            .set_programmatic(req.director_style.clone());
+        self.director_pacing
+            .set_programmatic(req.director_pacing.clone());
+        self.director_accent
+            .set_programmatic(req.director_accent.clone());
 
         self.temperature.set(req.temperature);
-        self.temp_input.set(format!("{:.2}", req.temperature));
+        self.temp_input
+            .set_programmatic(format!("{:.2}", req.temperature));
 
         if let Some(tp) = req.top_p {
             self.use_top_p.set(true);
-            self.top_p_input.set(format!("{tp:.2}"));
+            self.top_p_input.set_programmatic(format!("{tp:.2}"));
         } else {
             self.use_top_p.set(false);
         }
         self.top_k_input
-            .set(req.top_k.map(|v| v.to_string()).unwrap_or_default());
+            .set_programmatic(req.top_k.map(|v| v.to_string()).unwrap_or_default());
         self.seed_input
-            .set(req.seed.map(|v| v.to_string()).unwrap_or_default());
+            .set_programmatic(req.seed.map(|v| v.to_string()).unwrap_or_default());
 
         if let Some(pp) = req.presence_penalty {
             self.use_presence_penalty.set(true);
-            self.presence_penalty_input.set(format!("{pp:.1}"));
+            self.presence_penalty_input
+                .set_programmatic(format!("{pp:.1}"));
         } else {
             self.use_presence_penalty.set(false);
         }
         if let Some(fp) = req.frequency_penalty {
             self.use_frequency_penalty.set(true);
-            self.frequency_penalty_input.set(format!("{fp:.1}"));
+            self.frequency_penalty_input
+                .set_programmatic(format!("{fp:.1}"));
         } else {
             self.use_frequency_penalty.set(false);
         }
-        self.max_tokens_input.set(
+        self.max_tokens_input.set_programmatic(
             req.max_output_tokens
                 .map(|v| v.to_string())
                 .unwrap_or_default(),
         );
-        self.system_instruction.set(req.system_instruction.clone());
+        self.system_instruction
+            .set_programmatic(req.system_instruction.clone());
 
         let lines: Vec<String> = if req.text.is_empty() {
             vec![String::new()]
         } else {
             req.text.lines().map(ToString::to_string).collect()
         };
+        let first_line = lines.first().cloned().unwrap_or_default();
         self.script_lines.set(lines);
         self.selected_line_idx.set(0);
+        self.script_line_buf.set_programmatic(first_line);
     }
 }
 
