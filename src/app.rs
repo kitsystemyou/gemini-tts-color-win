@@ -14,6 +14,59 @@ use crate::voices::{VOICE_LIST, VoiceCategory, filter_voices, find_voice};
 pub const HOTKEY_GENERATE: u32 = 1;
 const AI_STUDIO_KEY_URL: &str = "https://aistudio.google.com/app/apikey";
 
+fn no_shrink(mut node: ViewNode) -> ViewNode {
+    node.style.flex_shrink = 0.0;
+    node
+}
+
+fn toolbar_row(gap: f32, height: f32) -> ViewNode {
+    let mut node = h_stack()
+        .gap(gap)
+        .height(height)
+        .align_items(AlignItems::Center);
+    node.style.min_height = height;
+    node.style.flex_shrink = 0.0;
+    node
+}
+
+fn fixed_label(mut node: ViewNode) -> ViewNode {
+    node.style.min_height = 22.0;
+    node.style.flex_shrink = 0.0;
+    node
+}
+
+fn fixed_input(mut node: ViewNode) -> ViewNode {
+    node.style.min_height = 32.0;
+    node.style.flex_shrink = 0.0;
+    node
+}
+
+fn flex_btn(mut node: ViewNode, height: f32) -> ViewNode {
+    node.style.width = Dimension::Px(0.0);
+    node.style.height = Dimension::Px(height);
+    node.style.min_height = height;
+    node.style.min_width = 0.0;
+    node.style.flex_grow = 1.0;
+    node.style.flex_shrink = 1.0;
+    node
+}
+
+fn fixed_btn(mut node: ViewNode, width: f32, height: f32) -> ViewNode {
+    node.style.width = Dimension::Px(width);
+    node.style.min_width = width;
+    node.style.height = Dimension::Px(height);
+    node.style.min_height = height;
+    node.style.flex_shrink = 0.0;
+    node
+}
+
+fn grow_list(mut node: ViewNode, min_height: f32) -> ViewNode {
+    node.style.min_height = min_height;
+    node.style.flex_grow = 1.0;
+    node.style.flex_shrink = 1.0;
+    node
+}
+
 /// Builds the top-level Amaterasu `App` with message, hotkey, and UI tree handlers.
 pub fn build_app(state: AppState) -> App<AppState, AppMsg> {
     let tx_slot = state.tx.clone();
@@ -93,35 +146,36 @@ fn handle_message(state: &AppState, msg: AppMsg) {
 }
 
 fn render_window(state: &AppState, ctx: &RenderContext) -> WindowView {
+    let mut main_cols = h_stack()
+        .gap(12.0)
+        .flex_grow(1.0)
+        .width_percent(100.0)
+        .child(render_left_pane(state))
+        .child(render_right_pane(state));
+    main_cols.style.min_height = 220.0;
+
     let root = v_stack()
-        .padding(14.0)
-        .gap(10.0)
+        .padding(12.0)
+        .gap(8.0)
         .child(render_header(state, ctx))
-        .child(
+        .child(fixed_label(
             label(state.status_banner.get())
                 .key("status-banner")
                 .a11y_label("ステータス通知")
                 .width_percent(100.0),
-        )
+        ))
         .child(divider())
-        .child(
-            h_stack()
-                .gap(14.0)
-                .flex_grow(1.0)
-                .width_percent(100.0)
-                .child(render_left_pane(state))
-                .child(render_right_pane(state)),
-        );
+        .child(main_cols);
 
     WindowView::new(
         "Gemini TTS Colors — Windows Native Edition",
-        1280.0,
-        860.0,
+        1120.0,
+        720.0,
         root,
     )
     .backdrop(Backdrop::Mica)
     .theme_mode(state.theme_mode.get())
-    .min_size(1080.0, 760.0)
+    .min_size(880.0, 560.0)
     .hotkey(HotkeySpec::new(
         HOTKEY_GENERATE,
         Modifiers::CTRL | Modifiers::ALT,
@@ -149,53 +203,54 @@ fn render_header(state: &AppState, ctx: &RenderContext) -> ViewNode {
     };
 
     let theme_sig = state.theme_mode.clone();
-    let mut row = h_stack()
-        .gap(8.0)
-        .width_percent(100.0)
-        .align_items(AlignItems::Center)
-        .child(
-            label(format!(
-                "Gemini TTS Colors (DPI {} / {:?})",
-                ctx.dpi.dpi(),
-                ctx.resolved_theme
-            ))
-            .key("app-title")
-            .a11y_label("アプリタイトル"),
-        )
-        .child(spacer());
+    let mut title_lbl = label(format!(
+        "Gemini TTS Colors (DPI {} / {:?})",
+        ctx.dpi.dpi(),
+        ctx.resolved_theme
+    ))
+    .key("app-title")
+    .a11y_label("アプリタイトル")
+    .flex_grow(1.0);
+    title_lbl.style.min_width = 160.0;
+
+    let mut row = toolbar_row(8.0, 34.0).width_percent(100.0).child(title_lbl);
 
     if editing {
         let save_state = clone_handles_for_save(state);
         let cancel_sig = state.editing_api_key.clone();
         let clear_state = clone_handles_for_clear(state);
 
+        let mut key_in = bound_text_input("api-key-input", &state.api_key_draft)
+            .placeholder("Google AI Studio API Key...")
+            .a11y_label("APIキー入力欄")
+            .width(220.0);
+        key_in.style.min_width = 120.0;
+
         row = row
-            .child(
-                bound_text_input("api-key-input", &state.api_key_draft)
-                    .placeholder("Google AI Studio API Key...")
-                    .a11y_label("APIキー入力欄")
-                    .width(260.0),
-            )
-            .child(
+            .child(key_in)
+            .child(fixed_btn(
                 button("保存")
                     .key("save-api-key-btn")
                     .a11y_label("APIキーを保存")
-                    .width(76.0)
                     .on_click(save_state),
-            )
-            .child(
+                72.0,
+                34.0,
+            ))
+            .child(fixed_btn(
                 button("消去")
                     .key("clear-api-key-btn")
                     .a11y_label("保存済みAPIキーを消去")
-                    .width(76.0)
                     .on_click(clear_state),
-            )
-            .child(
+                72.0,
+                34.0,
+            ))
+            .child(fixed_btn(
                 button("閉じる")
                     .key("cancel-api-key-btn")
-                    .width(76.0)
                     .on_click(move || cancel_sig.set(false)),
-            );
+                72.0,
+                34.0,
+            ));
     } else {
         let edit_sig = state.editing_api_key.clone();
         let draft_sig = state.api_key_draft.clone();
@@ -204,31 +259,35 @@ fn render_header(state: &AppState, ctx: &RenderContext) -> ViewNode {
         let url_banner = state.status_banner.clone();
         let storage_for_url = state.storage.clone();
 
+        let mut status_lbl = label(key_status).key("api-key-status").width(180.0);
+        status_lbl.style.min_width = 100.0;
+
         row = row
-            .child(label(key_status).key("api-key-status").width(220.0))
-            .child(
+            .child(status_lbl)
+            .child(fixed_btn(
                 button("キー編集")
                     .key("edit-api-key-btn")
                     .a11y_label("APIキーを編集")
-                    .width(96.0)
                     .on_click(move || {
                         draft_sig.set_programmatic(current_key.clone());
                         edit_sig.set(true);
                     }),
-            )
-            .child(
+                88.0,
+                34.0,
+            ))
+            .child(fixed_btn(
                 button(if validating { "検証中..." } else { "検証" })
                     .key("validate-api-key-btn")
                     .a11y_label("APIキーを検証")
-                    .width(84.0)
                     .disabled(validating)
                     .on_click(validate_fn),
-            )
-            .child(
+                72.0,
+                34.0,
+            ))
+            .child(fixed_btn(
                 button("キー取得")
                     .key("open-aistudio-btn")
                     .a11y_label("Google AI Studio を開く")
-                    .width(92.0)
                     .on_click(move || {
                         match storage_for_url
                             .platform()
@@ -239,14 +298,15 @@ fn render_header(state: &AppState, ctx: &RenderContext) -> ViewNode {
                             Err(e) => url_banner.set(format!("[エラー] {e}")),
                         }
                     }),
-            );
+                88.0,
+                34.0,
+            ));
     }
 
-    row.child(
+    row.child(fixed_btn(
         button(theme_label)
             .key("theme-toggle-btn")
             .a11y_label("表示テーマ切替")
-            .width(120.0)
             .on_click(move || {
                 let next = match theme_sig.get() {
                     ThemeMode::Dark => ThemeMode::Light,
@@ -255,7 +315,9 @@ fn render_header(state: &AppState, ctx: &RenderContext) -> ViewNode {
                 };
                 theme_sig.set(next);
             }),
-    )
+        124.0,
+        34.0,
+    ))
 }
 
 fn clone_handles_for_save(state: &AppState) -> impl Fn() + 'static {
@@ -337,45 +399,46 @@ fn render_left_pane(state: &AppState) -> ViewNode {
     let tab_sig_2 = state.left_tab.clone();
     let tab_sig_3 = state.left_tab.clone();
 
-    let tabs = h_stack()
-        .gap(6.0)
-        .child(
+    let tabs = toolbar_row(6.0, 34.0)
+        .child(flex_btn(
             button(tab_title(
                 "1.モデル・話者",
                 active_tab == LeftTab::ModelAndVoice,
             ))
             .key("left-tab-model")
             .a11y_label("モデルと話者設定タブ")
-            .width(152.0)
             .on_click(move || tab_sig_1.set(LeftTab::ModelAndVoice)),
-        )
-        .child(
+            34.0,
+        ))
+        .child(flex_btn(
             button(tab_title("2.演出ノート", active_tab == LeftTab::Director))
                 .key("left-tab-director")
                 .a11y_label("ディレクター演出設定タブ")
-                .width(152.0)
                 .on_click(move || tab_sig_2.set(LeftTab::Director)),
-        )
-        .child(
+            34.0,
+        ))
+        .child(flex_btn(
             button(tab_title("3.パラメータ", active_tab == LeftTab::Parameters))
                 .key("left-tab-params")
                 .a11y_label("生成パラメータ設定タブ")
-                .width(152.0)
                 .on_click(move || tab_sig_3.set(LeftTab::Parameters)),
-        );
+            34.0,
+        ));
 
-    let body = match active_tab {
+    let mut body = match active_tab {
         LeftTab::ModelAndVoice => render_left_model_and_voice(state),
         LeftTab::Director => render_left_director(state),
         LeftTab::Parameters => render_left_parameters(state),
     };
+    body.style.min_height = 140.0;
 
     v_stack()
         .style(LayoutStyle {
-            width: Dimension::Px(470.0),
-            min_width: 470.0,
-            flex_shrink: 0.0,
-            gap: 8.0,
+            width: Dimension::Px(370.0),
+            min_width: 310.0,
+            min_height: 180.0,
+            flex_shrink: 0.15,
+            gap: 6.0,
             ..Default::default()
         })
         .child(tabs)
@@ -405,65 +468,63 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
     let mode_single_sig = state.is_multi_speaker.clone();
     let mode_multi_sig = state.is_multi_speaker.clone();
 
+    let mut model_list = list_view(model_items)
+        .key("model-list")
+        .a11y_label("TTS モデル一覧")
+        .selected(Some(model_idx))
+        .height(92.0)
+        .on_select(move |idx| model_idx_sig.set(idx));
+    model_list.style.min_height = 64.0;
+    model_list.style.flex_shrink = 0.25;
+
+    let mut lang_lbl =
+        fixed_label(label(format!("言語: {lang_label}")).key("lang-current")).flex_grow(1.0);
+    lang_lbl.style.min_width = 0.0;
+
     let mut panel = v_stack()
-        .gap(6.0)
+        .gap(5.0)
         .flex_grow(1.0)
-        .child(label("TTS モデル選択").key("lbl-model-sec"))
-        .child(
-            list_view(model_items)
-                .key("model-list")
-                .a11y_label("TTS モデル一覧")
-                .selected(Some(model_idx))
-                .height(132.0)
-                .on_select(move |idx| model_idx_sig.set(idx)),
-        );
+        .child(fixed_label(label("TTS モデル選択").key("lbl-model-sec")))
+        .child(model_list);
 
     if is_custom {
-        panel = panel.child(
+        panel = panel.child(fixed_input(
             bound_text_input("custom-model-input", &state.custom_model)
                 .placeholder("例: gemini-3.8-flash-tts-preview")
                 .a11y_label("カスタムモデルID"),
-        );
+        ));
     }
 
     panel = panel
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(
-                    label(format!("言語: {lang_label}"))
-                        .key("lang-current")
-                        .width(250.0),
-                )
-                .child(
-                    button("言語を切替")
-                        .key("cycle-lang-btn")
-                        .a11y_label("読み上げ言語を切り替え")
-                        .width(120.0)
-                        .on_click(move || {
-                            let next = (lang_sig.get() + 1) % LANGUAGE_OPTIONS.len();
-                            lang_sig.set(next);
-                        }),
-                ),
+            toolbar_row(6.0, 32.0).child(lang_lbl).child(fixed_btn(
+                button("言語を切替")
+                    .key("cycle-lang-btn")
+                    .a11y_label("読み上げ言語を切り替え")
+                    .on_click(move || {
+                        let next = (lang_sig.get() + 1) % LANGUAGE_OPTIONS.len();
+                        lang_sig.set(next);
+                    }),
+                112.0,
+                32.0,
+            )),
         )
         .child(
-            h_stack()
-                .gap(8.0)
-                .child(
+            toolbar_row(6.0, 32.0)
+                .child(flex_btn(
                     button(tab_title("単一話者", !is_multi))
                         .key("mode-single-btn")
                         .a11y_label("単一話者モード")
-                        .width(226.0)
                         .on_click(move || mode_single_sig.set(false)),
-                )
-                .child(
+                    32.0,
+                ))
+                .child(flex_btn(
                     button(tab_title("複数話者 (対話)", is_multi))
                         .key("mode-multi-btn")
                         .a11y_label("複数話者モード")
-                        .width(226.0)
                         .on_click(move || mode_multi_sig.set(true)),
-                ),
+                    32.0,
+                )),
         );
 
     if !is_multi {
@@ -491,41 +552,43 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
             })
             .unwrap_or_else(|| format!("選択中: {selected_name}"));
 
+        let mut search_input = bound_text_input("voice-search-input", &state.voice_search)
+            .placeholder("声の名前・特徴で検索...")
+            .a11y_label("ボイス検索")
+            .height(32.0)
+            .flex_grow(1.0);
+        search_input.style.min_width = 0.0;
+
         panel = panel
             .child(
-                h_stack()
-                    .gap(6.0)
-                    .child(
-                        bound_text_input("voice-search-input", &state.voice_search)
-                            .placeholder("声の名前・特徴で検索...")
-                            .a11y_label("ボイス検索")
-                            .flex_grow(1.0),
-                    )
-                    .child(
-                        button(format!("分類: {}", cat.label()))
-                            .key("voice-category-btn")
-                            .a11y_label("ボイスカテゴリ切替")
-                            .width(160.0)
-                            .on_click(move || {
-                                let all = VoiceCategory::ALL_VARIANTS;
-                                let pos = all.iter().position(|&c| c == cat_sig.get()).unwrap_or(0);
-                                cat_sig.set(all[(pos + 1) % all.len()]);
-                            }),
-                    ),
+                toolbar_row(6.0, 32.0).child(search_input).child(fixed_btn(
+                    button(format!("分類: {}", cat.label()))
+                        .key("voice-category-btn")
+                        .a11y_label("ボイスカテゴリ切替")
+                        .on_click(move || {
+                            let all = VoiceCategory::ALL_VARIANTS;
+                            let pos = all.iter().position(|&c| c == cat_sig.get()).unwrap_or(0);
+                            cat_sig.set(all[(pos + 1) % all.len()]);
+                        }),
+                    132.0,
+                    32.0,
+                )),
             )
-            .child(label(active_summary).key("selected-voice-banner"))
-            .child(
+            .child(fixed_label(
+                label(active_summary).key("selected-voice-banner"),
+            ))
+            .child(grow_list(
                 list_view(voice_items)
                     .key("single-voice-list")
                     .a11y_label("30種類のボイス一覧")
                     .selected(selected_idx)
-                    .flex_grow(1.0)
                     .on_select(move |idx| {
                         if let Some(name) = filtered_names.get(idx) {
                             voice_sig.set(name.clone());
                         }
                     }),
-            );
+                72.0,
+            ));
     } else {
         let speakers = state.multi_speakers.get();
         let sel_sp_idx = state
@@ -564,33 +627,47 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
             .iter()
             .position(|v| v.name == current_sp.voice_name);
 
+        let mut sp_list = list_view(speaker_items)
+            .key("multi-speakers-list")
+            .a11y_label("複数話者リスト")
+            .selected(Some(sel_sp_idx))
+            .height(72.0)
+            .on_select(move |idx| {
+                sp_idx_sig.set(idx);
+                let name = sp_select_list
+                    .with(|l| l.get(idx).map(|s| s.speaker.clone()))
+                    .unwrap_or_default();
+                sp_select_buf.set_programmatic(name);
+            });
+        sp_list.style.min_height = 52.0;
+        sp_list.style.flex_shrink = 0.2;
+
+        let mut sp_name_in = bound_text_input("speaker-name-input", &state.speaker_name_buf)
+            .a11y_label("選択中の話者名")
+            .height(32.0)
+            .flex_grow(1.0)
+            .on_change(move |txt| {
+                sp_name_buf_cb.on_user_type(txt);
+                sp_name_sig.update(|list| {
+                    if let Some(entry) = list.get_mut(sel_sp_idx) {
+                        entry.speaker = txt.to_string();
+                    }
+                });
+            });
+        sp_name_in.style.min_width = 0.0;
+
         panel = panel
-            .child(
-                label("形式: 「話者名: セリフ」で対話します (話者一覧から編集対象を選択)")
+            .child(fixed_label(
+                label("形式: 「話者名: セリフ」で対話 (一覧から編集対象を選択)")
                     .key("multi-speaker-hint"),
-            )
+            ))
+            .child(sp_list)
             .child(
-                list_view(speaker_items)
-                    .key("multi-speakers-list")
-                    .a11y_label("複数話者リスト")
-                    .selected(Some(sel_sp_idx))
-                    .height(100.0)
-                    .on_select(move |idx| {
-                        sp_idx_sig.set(idx);
-                        let name = sp_select_list
-                            .with(|l| l.get(idx).map(|s| s.speaker.clone()))
-                            .unwrap_or_default();
-                        sp_select_buf.set_programmatic(name);
-                    }),
-            )
-            .child(
-                h_stack()
-                    .gap(8.0)
-                    .child(
+                toolbar_row(6.0, 32.0)
+                    .child(flex_btn(
                         button("+ 話者を追加")
                             .key("add-speaker-btn")
                             .a11y_label("話者を追加")
-                            .width(140.0)
                             .on_click(move || {
                                 let mut new_len = 0;
                                 let mut new_name = String::new();
@@ -609,12 +686,12 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
                                     sp_add_buf.set_programmatic(new_name);
                                 }
                             }),
-                    )
-                    .child(
+                        32.0,
+                    ))
+                    .child(flex_btn(
                         button("選択話者を削除")
                             .key("remove-speaker-btn")
                             .a11y_label("選択中の話者を削除")
-                            .width(140.0)
                             .on_click(move || {
                                 let cur_len = sp_del_sig.with(|l| l.len());
                                 if cur_len <= 1 {
@@ -635,33 +712,19 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
                                     .unwrap_or_default();
                                 sp_del_buf.set_programmatic(next_name);
                             }),
-                    ),
+                        32.0,
+                    )),
             )
             .child(
-                h_stack()
-                    .gap(8.0)
-                    .align_items(AlignItems::Center)
-                    .child(label("話者名:").width(70.0))
-                    .child(
-                        bound_text_input("speaker-name-input", &state.speaker_name_buf)
-                            .a11y_label("選択中の話者名")
-                            .flex_grow(1.0)
-                            .on_change(move |txt| {
-                                sp_name_buf_cb.on_user_type(txt);
-                                sp_name_sig.update(|list| {
-                                    if let Some(entry) = list.get_mut(sel_sp_idx) {
-                                        entry.speaker = txt.to_string();
-                                    }
-                                });
-                            }),
-                    ),
+                toolbar_row(6.0, 32.0)
+                    .child(no_shrink(label("話者名:").width(64.0)))
+                    .child(sp_name_in),
             )
-            .child(
+            .child(grow_list(
                 list_view(voice_list_items)
                     .key("speaker-voice-picker")
                     .a11y_label("話者のボイス選択")
                     .selected(current_voice_idx)
-                    .flex_grow(1.0)
                     .on_select(move |vidx| {
                         if let Some(v) = VOICE_LIST.get(vidx) {
                             sp_voice_sig.update(|list| {
@@ -671,7 +734,8 @@ fn render_left_model_and_voice(state: &AppState) -> ViewNode {
                             });
                         }
                     }),
-            );
+                56.0,
+            ));
     }
 
     panel
@@ -686,45 +750,48 @@ fn render_left_director(state: &AppState) -> ViewNode {
     let clr_banner = state.status_banner.clone();
 
     v_stack()
-        .gap(6.0)
+        .gap(4.0)
         .flex_grow(1.0)
-        .child(label("Gemini に演技指導を与えて表現力を高めます (任意入力)").key("director-hint"))
-        .child(label("演技スタイル・感情 (Style & Emotion)"))
-        .child(
+        .child(fixed_label(
+            label("Gemini に演技指導を与えて表現力を高めます (任意入力)").key("director-hint"),
+        ))
+        .child(fixed_label(label("演技スタイル・感情 (Style & Emotion)")))
+        .child(fixed_input(
             bound_text_input("director-style-input", &state.director_style)
                 .placeholder("例: 満面の笑みで親しみやすく")
                 .a11y_label("演技スタイル入力"),
-        )
-        .child(label("発話テンポ・間 (Pacing)"))
-        .child(
+        ))
+        .child(fixed_label(label("発話テンポ・間 (Pacing)")))
+        .child(fixed_input(
             bound_text_input("director-pacing-input", &state.director_pacing)
                 .placeholder("例: テンポよく早口で")
                 .a11y_label("発話テンポ入力"),
-        )
-        .child(label("アクセント・話者属性 (Accent & Persona)"))
-        .child(
+        ))
+        .child(fixed_label(label(
+            "アクセント・話者属性 (Accent & Persona)",
+        )))
+        .child(fixed_input(
             bound_text_input("director-accent-input", &state.director_accent)
                 .placeholder("例: 丁寧な標準日本語アナウンサー")
                 .a11y_label("アクセント入力"),
-        )
-        .child(label("シーン・環境設定 (The Scene)"))
-        .child(
+        ))
+        .child(fixed_label(label("シーン・環境設定 (The Scene)")))
+        .child(fixed_input(
             bound_text_input("director-scene-input", &state.scene)
                 .placeholder("例: 賑やかな朝のラジオ生放送スタジオ")
                 .a11y_label("シーン設定入力"),
-        )
-        .child(label("キャラクター像 (Audio Profile)"))
-        .child(
+        ))
+        .child(fixed_label(label("キャラクター像 (Audio Profile)")))
+        .child(fixed_input(
             bound_text_input("director-profile-input", &state.audio_profile)
                 .placeholder("例: 20代の好奇心旺盛なテック解説者")
                 .a11y_label("キャラクター像入力"),
-        )
+        ))
         .child(spacer())
-        .child(
+        .child(fixed_btn(
             button("演出設定をすべてクリア")
                 .key("clear-director-btn")
                 .a11y_label("演出設定をクリア")
-                .width(200.0)
                 .on_click(move || {
                     clr_style.set_programmatic("");
                     clr_pacing.set_programmatic("");
@@ -733,7 +800,9 @@ fn render_left_director(state: &AppState) -> ViewNode {
                     clr_profile.set_programmatic("");
                     clr_banner.set("ディレクター演出設定をクリアしました。".to_string());
                 }),
-        )
+            200.0,
+            34.0,
+        ))
 }
 
 fn render_left_parameters(state: &AppState) -> ViewNode {
@@ -768,147 +837,138 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
     let rst_sys = state.system_instruction.clone();
     let rst_banner = state.status_banner.clone();
 
+    let mut temp_in = bound_text_input("temp-input", &state.temp_input)
+        .a11y_label("Temperature 数値")
+        .height(32.0)
+        .flex_grow(1.0)
+        .on_change(move |s| {
+            temp_txt.on_user_type(s);
+            if let Ok(v) = s.trim().parse::<f32>() {
+                temp_val_sig.set(v.clamp(0.0, 2.0));
+            }
+        });
+    temp_in.style.min_width = 48.0;
+
     v_stack()
-        .gap(6.0)
+        .gap(5.0)
         .flex_grow(1.0)
         .child(
-            h_stack()
-                .gap(6.0)
-                .align_items(AlignItems::Center)
-                .child(label(format!("Temperature ({temp:.2})")).width(170.0))
-                .child(
-                    button("-0.05")
-                        .key("temp-dec-btn")
-                        .width(72.0)
-                        .on_click(move || {
-                            let next = (temp_dec.get() - 0.05).clamp(0.0, 2.0);
-                            temp_dec.set(next);
-                            temp_dec_str.set_programmatic(format!("{next:.2}"));
-                        }),
-                )
-                .child(
-                    bound_text_input("temp-input", &state.temp_input)
-                        .a11y_label("Temperature 数値")
-                        .width(80.0)
-                        .on_change(move |s| {
-                            temp_txt.on_user_type(s);
-                            if let Ok(v) = s.trim().parse::<f32>() {
-                                temp_val_sig.set(v.clamp(0.0, 2.0));
-                            }
-                        }),
-                )
-                .child(
-                    button("+0.05")
-                        .key("temp-inc-btn")
-                        .width(72.0)
-                        .on_click(move || {
-                            let next = (temp_inc.get() + 0.05).clamp(0.0, 2.0);
-                            temp_inc.set(next);
-                            temp_inc_str.set_programmatic(format!("{next:.2}"));
-                        }),
-                ),
+            toolbar_row(4.0, 32.0)
+                .child(no_shrink(label(format!("Temp ({temp:.2})")).width(104.0)))
+                .child(fixed_btn(
+                    button("-0.05").key("temp-dec-btn").on_click(move || {
+                        let next = (temp_dec.get() - 0.05).clamp(0.0, 2.0);
+                        temp_dec.set(next);
+                        temp_dec_str.set_programmatic(format!("{next:.2}"));
+                    }),
+                    60.0,
+                    32.0,
+                ))
+                .child(temp_in)
+                .child(fixed_btn(
+                    button("+0.05").key("temp-inc-btn").on_click(move || {
+                        let next = (temp_inc.get() + 0.05).clamp(0.0, 2.0);
+                        temp_inc.set(next);
+                        temp_inc_str.set_programmatic(format!("{next:.2}"));
+                    }),
+                    60.0,
+                    32.0,
+                )),
         )
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(
+            toolbar_row(8.0, 32.0)
+                .child(no_shrink(
                     checkbox("Top-P 有効", use_top_p)
                         .key("use-top-p-check")
                         .a11y_label("Top-P を有効化")
-                        .width(150.0)
+                        .width(156.0)
                         .on_toggle(move |checked| use_top_p_sig.set(checked)),
-                )
+                ))
                 .child(
                     bound_text_input("top-p-input", &state.top_p_input)
                         .a11y_label("Top-P 値")
                         .disabled(!use_top_p)
+                        .height(32.0)
                         .flex_grow(1.0),
                 ),
         )
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(label("Top-K (1..64):").width(150.0))
+            toolbar_row(8.0, 32.0)
+                .child(no_shrink(label("Top-K (1..64):").width(156.0)))
                 .child(
                     bound_text_input("top-k-input", &state.top_k_input)
                         .placeholder("未指定")
                         .a11y_label("Top-K 値")
+                        .height(32.0)
                         .flex_grow(1.0),
                 ),
         )
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(label("Seed (整数):").width(150.0))
+            toolbar_row(8.0, 32.0)
+                .child(no_shrink(label("Seed (整数):").width(156.0)))
                 .child(
                     bound_text_input("seed-input", &state.seed_input)
                         .placeholder("未指定")
                         .a11y_label("Seed 値")
+                        .height(32.0)
                         .flex_grow(1.0),
                 ),
         )
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(
+            toolbar_row(8.0, 32.0)
+                .child(no_shrink(
                     checkbox("Presence Penalty", use_pp)
                         .key("use-pp-check")
                         .a11y_label("Presence Penalty 有効化")
-                        .width(180.0)
+                        .width(156.0)
                         .on_toggle(move |checked| use_pp_sig.set(checked)),
-                )
+                ))
                 .child(
                     bound_text_input("pp-input", &state.presence_penalty_input)
                         .a11y_label("Presence Penalty 値")
                         .disabled(!use_pp)
+                        .height(32.0)
                         .flex_grow(1.0),
                 ),
         )
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(
+            toolbar_row(8.0, 32.0)
+                .child(no_shrink(
                     checkbox("Frequency Penalty", use_fp)
                         .key("use-fp-check")
                         .a11y_label("Frequency Penalty 有効化")
-                        .width(180.0)
+                        .width(156.0)
                         .on_toggle(move |checked| use_fp_sig.set(checked)),
-                )
+                ))
                 .child(
                     bound_text_input("fp-input", &state.frequency_penalty_input)
                         .a11y_label("Frequency Penalty 値")
                         .disabled(!use_fp)
+                        .height(32.0)
                         .flex_grow(1.0),
                 ),
         )
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(label("Max Tokens:").width(150.0))
+            toolbar_row(8.0, 32.0)
+                .child(no_shrink(label("Max Tokens:").width(156.0)))
                 .child(
                     bound_text_input("max-tokens-input", &state.max_tokens_input)
                         .placeholder("未指定 (上限 16384)")
                         .a11y_label("Max Output Tokens")
+                        .height(32.0)
                         .flex_grow(1.0),
                 ),
         )
-        .child(label("System Instruction (システム指示)"))
-        .child(
+        .child(fixed_label(label("System Instruction (システム指示)")))
+        .child(fixed_input(
             bound_text_input("system-instruction-input", &state.system_instruction)
                 .placeholder("例: あなたはプロのナレーターです")
                 .a11y_label("System Instruction 入力"),
-        )
+        ))
         .child(spacer())
-        .child(
+        .child(fixed_btn(
             button("生成パラメータを初期値に戻す")
                 .key("reset-params-btn")
-                .width(240.0)
                 .on_click(move || {
                     rst_temp.set(1.0);
                     rst_temp_in.set_programmatic("1.00");
@@ -924,7 +984,9 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                     rst_sys.set_programmatic("");
                     rst_banner.set("生成パラメータを初期値に戻しました。".to_string());
                 }),
-        )
+            240.0,
+            34.0,
+        ))
 }
 
 fn render_right_pane(state: &AppState) -> ViewNode {
@@ -934,53 +996,56 @@ fn render_right_pane(state: &AppState) -> ViewNode {
     let tab_2 = state.right_tab.clone();
     let tab_3 = state.right_tab.clone();
 
-    let tabs = h_stack()
-        .gap(8.0)
-        .child(
+    let tabs = toolbar_row(6.0, 34.0)
+        .child(flex_btn(
             button(tab_title("1.台本 & タグ", active_tab == RightTab::Script))
                 .key("right-tab-script")
                 .a11y_label("台本とタグ編集タブ")
-                .width(200.0)
                 .on_click(move || tab_1.set(RightTab::Script)),
-        )
-        .child(
+            34.0,
+        ))
+        .child(flex_btn(
             button(tab_title(
                 "2.プレイヤー & プロンプト",
                 active_tab == RightTab::Player,
             ))
             .key("right-tab-player")
             .a11y_label("音声プレイヤーと送信プロンプトタブ")
-            .width(220.0)
             .on_click(move || tab_2.set(RightTab::Player)),
-        )
-        .child(
+            34.0,
+        ))
+        .child(flex_btn(
             button(tab_title(
                 &format!("3.生成履歴 ({hist_count}/20)"),
                 active_tab == RightTab::History,
             ))
             .key("right-tab-history")
             .a11y_label("生成履歴タブ")
-            .width(180.0)
             .on_click(move || tab_3.set(RightTab::History)),
-        );
+            34.0,
+        ));
 
-    let body = match active_tab {
+    let mut body = match active_tab {
         RightTab::Script => render_right_script(state),
         RightTab::Player => render_right_player(state),
         RightTab::History => render_right_history(state),
     };
+    body.style.min_height = 140.0;
 
-    v_stack()
+    let mut pane = v_stack()
         .flex_grow(1.0)
-        .gap(8.0)
+        .gap(6.0)
         .child(tabs)
         .child(divider())
-        .child(body)
+        .child(body);
+    pane.style.min_width = 480.0;
+    pane.style.min_height = 180.0;
+    pane
 }
 
 fn render_right_script(state: &AppState) -> ViewNode {
     // 1. Preset bar (5 buttons)
-    let mut preset_row = h_stack().gap(6.0);
+    let mut preset_row = toolbar_row(4.0, 32.0);
     for preset in PRESETS {
         let p_id = preset.id;
         let model_sig = state.selected_model_idx.clone();
@@ -997,11 +1062,10 @@ fn render_right_script(state: &AppState) -> ViewNode {
         let sp_buf_sig = state.speaker_name_buf.clone();
         let banner_sig = state.status_banner.clone();
 
-        preset_row = preset_row.child(
+        preset_row = preset_row.child(flex_btn(
             button(preset.label)
                 .key(format!("preset-btn-{p_id}"))
                 .a11y_label(format!("プリセット: {}", preset.label))
-                .width(136.0)
                 .on_click(move || {
                     if let Some(p) = find_preset(p_id) {
                         if let Some(pos) = AVAILABLE_MODELS.iter().position(|m| m.id == p.model) {
@@ -1042,7 +1106,8 @@ fn render_right_script(state: &AppState) -> ViewNode {
                         banner_sig.set(format!("プリセット「{}」を適用しました。", p.label));
                     }
                 }),
-        );
+            32.0,
+        ));
     }
 
     // 2. Audio Tag Palette (category tabs + tag rows)
@@ -1051,42 +1116,40 @@ fn render_right_script(state: &AppState) -> ViewNode {
     let cat_a = state.tag_category.clone();
     let cat_t = state.tag_category.clone();
 
-    let tag_cat_row = h_stack()
-        .gap(6.0)
-        .align_items(AlignItems::Center)
-        .child(label("タグ挿入:").width(80.0))
-        .child(
+    let tag_cat_row = toolbar_row(6.0, 32.0)
+        .child(no_shrink(label("タグ挿入:").width(68.0)))
+        .child(flex_btn(
             button(tab_title(
                 AudioTagCategory::Emotion.label(),
                 active_tag_cat == AudioTagCategory::Emotion,
             ))
             .key("tag-cat-emotion")
-            .width(120.0)
             .on_click(move || cat_e.set(AudioTagCategory::Emotion)),
-        )
-        .child(
+            32.0,
+        ))
+        .child(flex_btn(
             button(tab_title(
                 AudioTagCategory::Action.label(),
                 active_tag_cat == AudioTagCategory::Action,
             ))
             .key("tag-cat-action")
-            .width(126.0)
             .on_click(move || cat_a.set(AudioTagCategory::Action)),
-        )
-        .child(
+            32.0,
+        ))
+        .child(flex_btn(
             button(tab_title(
                 AudioTagCategory::Tempo.label(),
                 active_tag_cat == AudioTagCategory::Tempo,
             ))
             .key("tag-cat-tempo")
-            .width(134.0)
             .on_click(move || cat_t.set(AudioTagCategory::Tempo)),
-        );
+            32.0,
+        ));
 
     let tags = tags_for_category(active_tag_cat);
-    let mut tag_rows = v_stack().gap(4.0);
+    let mut tag_rows = no_shrink(v_stack().gap(4.0));
     for chunk in tags.chunks(5) {
-        let mut r = h_stack().gap(6.0);
+        let mut r = toolbar_row(4.0, 32.0);
         for t in chunk {
             let tag_str = t.tag;
             let lines_sig = state.script_lines.clone();
@@ -1094,11 +1157,10 @@ fn render_right_script(state: &AppState) -> ViewNode {
             let line_buf_sig = state.script_line_buf.clone();
             let banner_sig = state.status_banner.clone();
 
-            r = r.child(
+            r = r.child(flex_btn(
                 button(t.label)
                     .key(format!("tag-btn-{}", sanitize_key(tag_str)))
                     .a11y_label(format!("オーディオタグ {} を挿入", tag_str))
-                    .width(136.0)
                     .on_click(move || {
                         let idx = line_idx_sig.get();
                         let mut updated_line = String::new();
@@ -1118,7 +1180,11 @@ fn render_right_script(state: &AppState) -> ViewNode {
                         line_buf_sig.set_programmatic(updated_line);
                         banner_sig.set(format!("タグ {tag_str} を選択行に挿入しました。"));
                     }),
-            );
+                32.0,
+            ));
+        }
+        for _ in chunk.len()..5 {
+            r = r.child(spacer());
         }
         tag_rows = tag_rows.child(r);
     }
@@ -1164,45 +1230,39 @@ fn render_right_script(state: &AppState) -> ViewNode {
     let clr_idx_sig = state.selected_line_idx.clone();
     let clr_buf_sig = state.script_line_buf.clone();
 
-    let mut line_actions = h_stack()
-        .gap(6.0)
-        .child(
-            button("+ 行追加")
-                .key("add-line-btn")
-                .width(108.0)
-                .on_click(move || {
-                    let insert_at = add_idx_sig.get() + 1;
-                    add_lines_sig.update(|list| {
-                        let pos = insert_at.min(list.len());
-                        list.insert(pos, String::new());
+    let mut line_actions = toolbar_row(4.0, 32.0)
+        .child(flex_btn(
+            button("+ 行追加").key("add-line-btn").on_click(move || {
+                let insert_at = add_idx_sig.get() + 1;
+                add_lines_sig.update(|list| {
+                    let pos = insert_at.min(list.len());
+                    list.insert(pos, String::new());
+                });
+                add_idx_sig.set(insert_at);
+                add_buf_sig.set_programmatic("");
+            }),
+            32.0,
+        ))
+        .child(flex_btn(
+            button("↑ 上へ").key("move-line-up-btn").on_click(move || {
+                let cur = up_idx_sig.get();
+                if cur > 0 {
+                    let mut moved = String::new();
+                    up_lines_sig.update(|list| {
+                        if cur < list.len() {
+                            list.swap(cur - 1, cur);
+                            moved = list[cur - 1].clone();
+                        }
                     });
-                    add_idx_sig.set(insert_at);
-                    add_buf_sig.set_programmatic("");
-                }),
-        )
-        .child(
-            button("↑ 上へ")
-                .key("move-line-up-btn")
-                .width(96.0)
-                .on_click(move || {
-                    let cur = up_idx_sig.get();
-                    if cur > 0 {
-                        let mut moved = String::new();
-                        up_lines_sig.update(|list| {
-                            if cur < list.len() {
-                                list.swap(cur - 1, cur);
-                                moved = list[cur - 1].clone();
-                            }
-                        });
-                        up_idx_sig.set(cur - 1);
-                        up_buf_sig.set_programmatic(moved);
-                    }
-                }),
-        )
-        .child(
+                    up_idx_sig.set(cur - 1);
+                    up_buf_sig.set_programmatic(moved);
+                }
+            }),
+            32.0,
+        ))
+        .child(flex_btn(
             button("↓ 下へ")
                 .key("move-line-down-btn")
-                .width(96.0)
                 .on_click(move || {
                     let cur = down_idx_sig.get();
                     let len = down_lines_sig.with(|l| l.len());
@@ -1216,38 +1276,37 @@ fn render_right_script(state: &AppState) -> ViewNode {
                         down_buf_sig.set_programmatic(moved);
                     }
                 }),
-        )
-        .child(
-            button("行削除")
-                .key("remove-line-btn")
-                .width(96.0)
-                .on_click(move || {
-                    let cur = del_idx_sig.get();
-                    del_lines_sig.update(|list| {
-                        if list.len() <= 1 {
-                            list[0].clear();
-                        } else if cur < list.len() {
-                            list.remove(cur);
-                        }
-                    });
-                    let next_idx = del_lines_sig.with(|l| cur.min(l.len().saturating_sub(1)));
-                    let next_text = del_lines_sig
-                        .with(|l| l.get(next_idx).cloned())
-                        .unwrap_or_default();
-                    del_idx_sig.set(next_idx);
-                    del_buf_sig.set_programmatic(next_text);
-                }),
-        )
-        .child(
+            32.0,
+        ))
+        .child(flex_btn(
+            button("行削除").key("remove-line-btn").on_click(move || {
+                let cur = del_idx_sig.get();
+                del_lines_sig.update(|list| {
+                    if list.len() <= 1 {
+                        list[0].clear();
+                    } else if cur < list.len() {
+                        list.remove(cur);
+                    }
+                });
+                let next_idx = del_lines_sig.with(|l| cur.min(l.len().saturating_sub(1)));
+                let next_text = del_lines_sig
+                    .with(|l| l.get(next_idx).cloned())
+                    .unwrap_or_default();
+                del_idx_sig.set(next_idx);
+                del_buf_sig.set_programmatic(next_text);
+            }),
+            32.0,
+        ))
+        .child(flex_btn(
             button("台本クリア")
                 .key("clear-script-btn")
-                .width(116.0)
                 .on_click(move || {
                     clr_lines_sig.set(vec![String::new()]);
                     clr_idx_sig.set(0);
                     clr_buf_sig.set_programmatic("");
                 }),
-        );
+            32.0,
+        ));
 
     if state.is_multi_speaker.get() {
         let sp_list = state.multi_speakers.get();
@@ -1260,11 +1319,10 @@ fn render_right_script(state: &AppState) -> ViewNode {
             let lines_sig = state.script_lines.clone();
             let line_idx_sig = state.selected_line_idx.clone();
             let line_buf_sig = state.script_line_buf.clone();
-            line_actions = line_actions.child(
+            line_actions = line_actions.child(flex_btn(
                 button(format!("+ {}", sp.speaker))
                     .key("insert-speaker-prefix-btn")
                     .a11y_label("選択中の話者名を先頭に挿入")
-                    .width(136.0)
                     .on_click(move || {
                         let idx = line_idx_sig.get();
                         let mut updated = String::new();
@@ -1276,7 +1334,8 @@ fn render_right_script(state: &AppState) -> ViewNode {
                         });
                         line_buf_sig.set_programmatic(updated);
                     }),
-            );
+                32.0,
+            ));
         }
     }
 
@@ -1284,20 +1343,19 @@ fn render_right_script(state: &AppState) -> ViewNode {
     let gen_handler = make_generate_handler(state);
 
     v_stack()
-        .gap(6.0)
+        .gap(5.0)
         .flex_grow(1.0)
         .child(preset_row)
         .child(tag_cat_row)
         .child(tag_rows)
-        .child(label(
+        .child(fixed_label(label(
             "読み上げ台本 (行を選択して下の入力欄で編集 / 日本語IME対応)",
-        ))
-        .child(
+        )))
+        .child(grow_list(
             list_view(numbered_lines)
                 .key("script-lines-list")
                 .a11y_label("読み上げ台本の行一覧")
                 .selected(Some(sel_line))
-                .flex_grow(1.0)
                 .on_select(move |idx| {
                     sel_sig.set(idx);
                     let line_txt = sel_lines_ref
@@ -1305,8 +1363,9 @@ fn render_right_script(state: &AppState) -> ViewNode {
                         .unwrap_or_default();
                     sel_buf_sig.set_programmatic(line_txt);
                 }),
-        )
-        .child(
+            72.0,
+        ))
+        .child(fixed_input(
             bound_text_input("script-line-input", &state.script_line_buf)
                 .placeholder("選択中の行を編集 (Enterは「+ 行追加」ボタンで行を増やせます)")
                 .a11y_label("選択行のテキスト入力")
@@ -1320,19 +1379,17 @@ fn render_right_script(state: &AppState) -> ViewNode {
                         list[idx] = txt.to_string();
                     });
                 }),
-        )
+        ))
         .child(line_actions)
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(
+            toolbar_row(8.0, 36.0)
+                .child(no_shrink(
                     label(format!("{char_count} 文字 / {line_count} 行"))
                         .key("script-char-count")
-                        .width(180.0),
-                )
+                        .width(160.0),
+                ))
                 .child(spacer())
-                .child(
+                .child(fixed_btn(
                     button(if is_gen {
                         "音声を生成中..."
                     } else {
@@ -1340,10 +1397,11 @@ fn render_right_script(state: &AppState) -> ViewNode {
                     })
                     .key("generate-btn")
                     .a11y_label("音声を生成する")
-                    .width(240.0)
                     .disabled(is_gen)
                     .on_click(gen_handler),
-                ),
+                    240.0,
+                    36.0,
+                )),
         )
 }
 
@@ -1388,10 +1446,7 @@ fn render_right_player(state: &AppState) -> ViewNode {
     let fwd_fn = make_seek_handler(state, 5.0);
     let save_fn = make_save_current_wav_handler(state);
 
-    let mut speed_row = h_stack()
-        .gap(6.0)
-        .align_items(AlignItems::Center)
-        .child(label("再生速度:").width(80.0));
+    let mut speed_row = toolbar_row(4.0, 34.0).child(no_shrink(label("速度:").width(48.0)));
     for &spd in PLAYBACK_SPEEDS {
         let active = (speed - spd).abs() < 0.01;
         let lbl = if active {
@@ -1400,23 +1455,24 @@ fn render_right_player(state: &AppState) -> ViewNode {
             format!("{spd}x")
         };
         let speed_fn = make_speed_handler(state, spd);
-        speed_row = speed_row.child(
+        speed_row = speed_row.child(flex_btn(
             button(lbl)
                 .key(format!("speed-btn-{:.2}", spd))
                 .a11y_label(format!("再生速度 {spd}倍"))
-                .width(74.0)
                 .disabled(!has_audio)
                 .on_click(speed_fn),
-        );
+            34.0,
+        ));
     }
-    speed_row = speed_row.child(spacer()).child(
+    speed_row = speed_row.child(fixed_btn(
         button("WAVを保存")
             .key("save-wav-btn")
             .a11y_label("WAVファイルを名前を付けて保存")
-            .width(126.0)
             .disabled(!has_audio)
             .on_click(save_fn),
-    );
+        112.0,
+        34.0,
+    ));
 
     let prompt_text = state.full_prompt_sent.get();
     let prompt_lines: Vec<String> = if prompt_text.is_empty() {
@@ -1428,82 +1484,80 @@ fn render_right_player(state: &AppState) -> ViewNode {
     let copy_banner = state.status_banner.clone();
     let copy_prompt = prompt_text.clone();
 
+    let mut prompt_lbl = fixed_label(label("送信された統合プロンプト全文")).flex_grow(1.0);
+    prompt_lbl.style.min_width = 0.0;
+
     v_stack()
-        .gap(8.0)
+        .gap(6.0)
         .flex_grow(1.0)
-        .child(label(meta_text).key("player-meta-label"))
-        .child(
+        .child(fixed_label(label(meta_text).key("player-meta-label")))
+        .child(fixed_label(
             label(format!("波形: {waveform_text}"))
                 .key("waveform-label")
                 .a11y_label("音声波形プレビュー"),
-        )
+        ))
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(
+            toolbar_row(6.0, 34.0)
+                .child(flex_btn(
                     button(play_btn_label)
                         .key("play-pause-btn")
                         .a11y_label("再生または一時停止")
-                        .width(126.0)
                         .disabled(!has_audio)
                         .on_click(toggle_fn),
-                )
-                .child(
+                    34.0,
+                ))
+                .child(flex_btn(
                     button("⏹ 停止")
                         .key("stop-btn")
                         .a11y_label("再生停止")
-                        .width(96.0)
                         .disabled(!has_audio)
                         .on_click(stop_fn),
-                )
-                .child(
+                    34.0,
+                ))
+                .child(flex_btn(
                     button("<< -5秒")
                         .key("seek-back-btn")
-                        .width(96.0)
                         .disabled(!has_audio)
                         .on_click(back_fn),
-                )
-                .child(
+                    34.0,
+                ))
+                .child(flex_btn(
                     button("+5秒 >>")
                         .key("seek-fwd-btn")
-                        .width(96.0)
                         .disabled(!has_audio)
                         .on_click(fwd_fn),
-                )
-                .child(spacer())
-                .child(label(time_text).key("player-time-label").width(120.0)),
+                    34.0,
+                ))
+                .child(no_shrink(
+                    label(time_text).key("player-time-label").width(112.0),
+                )),
         )
         .child(speed_row)
         .child(divider())
         .child(
-            h_stack()
-                .gap(8.0)
-                .align_items(AlignItems::Center)
-                .child(label("送信された統合プロンプト全文").width(260.0))
-                .child(spacer())
-                .child(
-                    button("プロンプトをコピー")
-                        .key("copy-prompt-btn")
-                        .a11y_label("送信プロンプトをクリップボードにコピー")
-                        .width(160.0)
-                        .disabled(prompt_text.is_empty())
-                        .on_click(move || {
-                            match copy_storage.platform().copy_to_clipboard(&copy_prompt) {
-                                Ok(()) => copy_banner.set(
-                                    "送信プロンプトをクリップボードにコピーしました。".to_string(),
-                                ),
-                                Err(e) => copy_banner.set(format!("[エラー] {e}")),
-                            }
-                        }),
-                ),
+            toolbar_row(8.0, 32.0).child(prompt_lbl).child(fixed_btn(
+                button("プロンプトをコピー")
+                    .key("copy-prompt-btn")
+                    .a11y_label("送信プロンプトをクリップボードにコピー")
+                    .disabled(prompt_text.is_empty())
+                    .on_click(move || {
+                        match copy_storage.platform().copy_to_clipboard(&copy_prompt) {
+                            Ok(()) => copy_banner.set(
+                                "送信プロンプトをクリップボードにコピーしました。".to_string(),
+                            ),
+                            Err(e) => copy_banner.set(format!("[エラー] {e}")),
+                        }
+                    }),
+                160.0,
+                32.0,
+            )),
         )
-        .child(
+        .child(grow_list(
             list_view(prompt_lines)
                 .key("prompt-lines-list")
-                .a11y_label("送信プロンプト内容")
-                .flex_grow(1.0),
-        )
+                .a11y_label("送信プロンプト内容"),
+            80.0,
+        ))
 }
 
 fn render_right_history(state: &AppState) -> ViewNode {
@@ -1534,26 +1588,24 @@ fn render_right_history(state: &AppState) -> ViewNode {
     let clear_confirm_sig = state.confirm_clear_history.clone();
     let clear_banner = state.status_banner.clone();
 
-    let mut header_row = h_stack()
-        .gap(8.0)
-        .align_items(AlignItems::Center)
-        .child(
-            label(format!(
-                "生成履歴: {} / 20 件 (WAV実ファイル保存)",
-                items.len()
-            ))
-            .key("history-count-label")
-            .width(340.0),
-        )
-        .child(spacer());
+    let mut count_lbl = fixed_label(
+        label(format!(
+            "生成履歴: {} / 20 件 (WAV実ファイル保存)",
+            items.len()
+        ))
+        .key("history-count-label"),
+    )
+    .flex_grow(1.0);
+    count_lbl.style.min_width = 0.0;
+
+    let mut header_row = toolbar_row(6.0, 34.0).child(count_lbl);
 
     if confirm_clear {
         header_row = header_row
-            .child(
+            .child(fixed_btn(
                 button("本当に全消去する")
                     .key("confirm-clear-history-btn")
                     .a11y_label("履歴全消去を確定")
-                    .width(156.0)
                     .on_click(move || match clear_storage.clear_history() {
                         Ok(()) => {
                             clear_hist_sig.set(Vec::new());
@@ -1563,22 +1615,26 @@ fn render_right_history(state: &AppState) -> ViewNode {
                         }
                         Err(e) => clear_banner.set(format!("[エラー] {e}")),
                     }),
-            )
-            .child(
+                148.0,
+                34.0,
+            ))
+            .child(fixed_btn(
                 button("キャンセル")
                     .key("cancel-clear-history-btn")
-                    .width(104.0)
                     .on_click(move || cancel_confirm_sig.set(false)),
-            );
+                100.0,
+                34.0,
+            ));
     } else {
-        header_row = header_row.child(
+        header_row = header_row.child(fixed_btn(
             button("履歴を消去")
                 .key("clear-history-btn")
                 .a11y_label("生成履歴を消去")
-                .width(120.0)
                 .disabled(items.is_empty())
                 .on_click(move || confirm_sig.set(true)),
-        );
+            120.0,
+            34.0,
+        ));
     }
 
     let valid_sel = sel_idx.filter(|&i| i < items.len());
@@ -1587,48 +1643,47 @@ fn render_right_history(state: &AppState) -> ViewNode {
     let restore_hist_fn = make_history_restore_handler(state, valid_sel);
 
     v_stack()
-        .gap(8.0)
+        .gap(6.0)
         .flex_grow(1.0)
         .child(header_row)
-        .child(
+        .child(grow_list(
             list_view(display_rows)
                 .key("history-list")
                 .a11y_label("生成履歴一覧")
                 .selected(valid_sel)
-                .flex_grow(1.0)
                 .on_select(move |idx| {
                     if !items.is_empty() {
                         sel_sig.set(Some(idx));
                     }
                 }),
-        )
+            80.0,
+        ))
         .child(
-            h_stack()
-                .gap(8.0)
-                .child(
+            toolbar_row(6.0, 34.0)
+                .child(flex_btn(
                     button("▶ この履歴を再生")
                         .key("history-play-btn")
                         .a11y_label("選択した履歴を再生")
-                        .width(160.0)
                         .disabled(valid_sel.is_none())
                         .on_click(play_hist_fn),
-                )
-                .child(
+                    34.0,
+                ))
+                .child(flex_btn(
                     button("WAVを保存")
                         .key("history-save-btn")
                         .a11y_label("選択した履歴をWAV保存")
-                        .width(136.0)
                         .disabled(valid_sel.is_none())
                         .on_click(save_hist_fn),
-                )
-                .child(
+                    34.0,
+                ))
+                .child(flex_btn(
                     button("↺ 設定を復元")
                         .key("history-restore-btn")
                         .a11y_label("選択した履歴の設定をUIへ復元")
-                        .width(146.0)
                         .disabled(valid_sel.is_none())
                         .on_click(restore_hist_fn),
-                ),
+                    34.0,
+                )),
         )
 }
 

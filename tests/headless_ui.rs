@@ -177,3 +177,148 @@ fn headless_ui_dpi_scaling_and_theme_toggle() {
     session.click("theme-toggle-btn");
     assert_eq!(session.state().theme_mode.get(), ThemeMode::Light);
 }
+
+#[test]
+fn headless_ui_resize_small_and_large_never_collapses_or_overlaps() {
+    let (_dir, _player, mut session) = make_test_session();
+    session.set_dpi(168);
+
+    fn assert_in_viewport(
+        session: &amaterasu::TestSession<AppState, gemini_tts_color_win::state::AppMsg>,
+        key: &str,
+        vw: f32,
+        vh: f32,
+        min_w: f32,
+        min_h: f32,
+    ) -> amaterasu::prelude::Rect {
+        let r = session
+            .rect(key)
+            .unwrap_or_else(|| panic!("missing node '{key}' at viewport {vw}x{vh}"));
+        assert!(
+            r.width >= min_w,
+            "node '{key}' width {} < min {min_w} at {vw}x{vh}",
+            r.width
+        );
+        assert!(
+            r.height >= min_h,
+            "node '{key}' height {} < min {min_h} at {vw}x{vh}",
+            r.height
+        );
+        assert!(
+            r.x >= -0.5 && r.y >= -0.5,
+            "node '{key}' negative origin ({}, {}) at {vw}x{vh}",
+            r.x,
+            r.y
+        );
+        assert!(
+            r.x + r.width <= vw + 1.0 && r.y + r.height <= vh + 1.0,
+            "node '{key}' overflows viewport {vw}x{vh}: rect={:?}",
+            r
+        );
+        r
+    }
+
+    fn assert_above(top: amaterasu::prelude::Rect, bottom: amaterasu::prelude::Rect, msg: &str) {
+        assert!(
+            top.y + top.height <= bottom.y + 0.5,
+            "{msg}: top {:?} overlaps bottom {:?}",
+            top,
+            bottom
+        );
+    }
+
+    fn assert_left_of(left: amaterasu::prelude::Rect, right: amaterasu::prelude::Rect, msg: &str) {
+        assert!(
+            left.x + left.width <= right.x + 0.5,
+            "{msg}: left {:?} overlaps right {:?}",
+            left,
+            right
+        );
+    }
+
+    for (vw, vh) in [(880.0_f32, 560.0_f32), (1120.0, 720.0), (1600.0, 1000.0)] {
+        session.resize(vw, vh);
+
+        // Header + Left Model/Voice (Single) + Right Script
+        session
+            .click("left-tab-model")
+            .click("mode-single-btn")
+            .click("right-tab-script");
+
+        let title = assert_in_viewport(&session, "app-title", vw, vh, 120.0, 20.0);
+        let theme_btn = assert_in_viewport(&session, "theme-toggle-btn", vw, vh, 100.0, 30.0);
+        assert_left_of(title, theme_btn, "header title vs theme button");
+
+        let banner = assert_in_viewport(&session, "status-banner", vw, vh, 200.0, 20.0);
+        assert_above(theme_btn, banner, "header vs status banner");
+
+        let lt3 = assert_in_viewport(&session, "left-tab-params", vw, vh, 60.0, 30.0);
+        let rt1 = assert_in_viewport(&session, "right-tab-script", vw, vh, 80.0, 30.0);
+        assert_left_of(lt3, rt1, "left pane tabs vs right pane tabs");
+
+        let model_list = assert_in_viewport(&session, "model-list", vw, vh, 200.0, 52.0);
+        let lang_btn = assert_in_viewport(&session, "cycle-lang-btn", vw, vh, 80.0, 30.0);
+        let single_btn = assert_in_viewport(&session, "mode-single-btn", vw, vh, 80.0, 30.0);
+        let voice_list = assert_in_viewport(&session, "single-voice-list", vw, vh, 200.0, 60.0);
+        assert_above(model_list, lang_btn, "model-list vs cycle-lang-btn");
+        assert_above(lang_btn, single_btn, "cycle-lang-btn vs mode-single-btn");
+        assert_above(
+            single_btn,
+            voice_list,
+            "mode-single-btn vs single-voice-list",
+        );
+
+        let preset1 = assert_in_viewport(&session, "preset-btn-news", vw, vh, 60.0, 28.0);
+        let preset5 = assert_in_viewport(&session, "preset-btn-english", vw, vh, 60.0, 28.0);
+        assert_left_of(preset1, preset5, "first vs last preset button");
+
+        let script_list = assert_in_viewport(&session, "script-lines-list", vw, vh, 300.0, 60.0);
+        let script_in = assert_in_viewport(&session, "script-line-input", vw, vh, 300.0, 30.0);
+        let add_line = assert_in_viewport(&session, "add-line-btn", vw, vh, 60.0, 28.0);
+        let gen_btn = assert_in_viewport(&session, "generate-btn", vw, vh, 200.0, 32.0);
+        assert_above(preset1, script_list, "preset bar vs script-lines-list");
+        assert_above(
+            script_list,
+            script_in,
+            "script-lines-list vs script-line-input",
+        );
+        assert_above(script_in, add_line, "script-line-input vs add-line-btn");
+        assert_above(add_line, gen_btn, "add-line-btn vs generate-btn");
+
+        // Multi-speaker left pane + Player right tab
+        session.click("mode-multi-btn").click("right-tab-player");
+        let sp_list = assert_in_viewport(&session, "multi-speakers-list", vw, vh, 200.0, 48.0);
+        let add_sp = assert_in_viewport(&session, "add-speaker-btn", vw, vh, 80.0, 28.0);
+        let sp_picker = assert_in_viewport(&session, "speaker-voice-picker", vw, vh, 200.0, 52.0);
+        assert_above(sp_list, add_sp, "multi-speakers-list vs add-speaker-btn");
+        assert_above(add_sp, sp_picker, "add-speaker-btn vs speaker-voice-picker");
+
+        let play_btn = assert_in_viewport(&session, "play-pause-btn", vw, vh, 60.0, 30.0);
+        let save_wav = assert_in_viewport(&session, "save-wav-btn", vw, vh, 80.0, 30.0);
+        let prompt_list = assert_in_viewport(&session, "prompt-lines-list", vw, vh, 300.0, 60.0);
+        assert_above(play_btn, save_wav, "play-pause-btn vs save-wav-btn");
+        assert_above(save_wav, prompt_list, "save-wav-btn vs prompt-lines-list");
+
+        // Director left tab + History right tab
+        session
+            .click("left-tab-director")
+            .click("right-tab-history");
+        let dir_style = assert_in_viewport(&session, "director-style-input", vw, vh, 200.0, 30.0);
+        let dir_clear = assert_in_viewport(&session, "clear-director-btn", vw, vh, 160.0, 30.0);
+        assert_above(
+            dir_style,
+            dir_clear,
+            "director-style-input vs clear-director-btn",
+        );
+
+        let hist_list = assert_in_viewport(&session, "history-list", vw, vh, 300.0, 60.0);
+        let hist_play = assert_in_viewport(&session, "history-play-btn", vw, vh, 80.0, 30.0);
+        assert_above(hist_list, hist_play, "history-list vs history-play-btn");
+
+        // Parameters left tab
+        session.click("left-tab-params");
+        let temp_in = assert_in_viewport(&session, "temp-input", vw, vh, 44.0, 30.0);
+        let reset_params = assert_in_viewport(&session, "reset-params-btn", vw, vh, 180.0, 30.0);
+        assert_above(temp_in, reset_params, "temp-input vs reset-params-btn");
+    }
+}
