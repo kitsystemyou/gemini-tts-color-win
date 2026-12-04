@@ -94,6 +94,7 @@ pub struct AppState {
     pub theme_mode: Signal<ThemeMode>,
     pub left_tab: Signal<LeftTab>,
     pub right_tab: Signal<RightTab>,
+    pub left_pane_width: Signal<f32>,
     pub status_banner: Signal<String>,
 
     // API Key Management
@@ -179,6 +180,12 @@ impl AppState {
     ) -> Self {
         let (initial_key, key_source) = storage.resolve_api_key();
         let initial_history = storage.load_history();
+        let initial_settings = storage.load_settings();
+        let initial_left_width = if initial_settings.left_pane_width.is_finite() {
+            initial_settings.left_pane_width.clamp(280.0, 900.0)
+        } else {
+            370.0
+        };
         let status_msg = match key_source {
             ApiKeySource::SavedEncrypted => {
                 "準備完了: 保存済み暗号化 API キーを読み込みました。".to_string()
@@ -207,6 +214,7 @@ impl AppState {
             theme_mode: Signal::new(ThemeMode::Dark),
             left_tab: Signal::new(LeftTab::ModelAndVoice),
             right_tab: Signal::new(RightTab::Script),
+            left_pane_width: Signal::new(initial_left_width),
             status_banner: Signal::new(status_msg),
 
             api_key: Signal::new(initial_key.clone()),

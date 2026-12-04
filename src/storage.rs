@@ -9,6 +9,21 @@ use crate::gemini::TtsRequest;
 use crate::platform::{NativePlatformServices, PlatformServices};
 
 pub const MAX_HISTORY: usize = 20;
+pub const DEFAULT_LEFT_PANE_WIDTH: f32 = 370.0;
+
+/// User preferences stored locally alongside encrypted credentials.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppSettings {
+    pub left_pane_width: f32,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            left_pane_width: DEFAULT_LEFT_PANE_WIDTH,
+        }
+    }
+}
 
 /// Metadata record for a synthesized audio clip stored on disk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +83,34 @@ impl StorageManager {
 
     fn history_index_path(&self) -> PathBuf {
         self.history_dir().join("history.json")
+    }
+
+    fn settings_path(&self) -> PathBuf {
+        self.data_dir.join("settings.json")
+    }
+
+    /// Loads persisted UI preferences or returns sensible defaults.
+    pub fn load_settings(&self) -> AppSettings {
+        let Ok(raw) = fs::read_to_string(self.settings_path()) else {
+            return AppSettings::default();
+        };
+        let Ok(mut parsed) = serde_json::from_str::<AppSettings>(&raw) else {
+            return AppSettings::default();
+        };
+        if !parsed.left_pane_width.is_finite() {
+            parsed.left_pane_width = DEFAULT_LEFT_PANE_WIDTH;
+        }
+        parsed
+    }
+
+    /// Saves UI preferences (`settings.json`) to the local app data directory.
+    pub fn save_settings(&self, settings: &AppSettings) -> Result<(), String> {
+        fs::create_dir_all(&self.data_dir)
+            .map_err(|e| format!("設定保存ディレクトリの作成に失敗しました: {e}"))?;
+        let json = serde_json::to_string_pretty(settings)
+            .map_err(|e| format!("設定 JSON の生成に失敗しました: {e}"))?;
+        fs::write(self.settings_path(), json)
+            .map_err(|e| format!("設定ファイルの保存に失敗しました: {e}"))
     }
 
     /// Resolves the API key following `gemini-tts-color` precedence:

@@ -322,3 +322,69 @@ fn headless_ui_resize_small_and_large_never_collapses_or_overlaps() {
         assert_above(temp_in, reset_params, "temp-input vs reset-params-btn");
     }
 }
+
+#[test]
+fn headless_ui_sidebar_splitter_drag_resizes_clamps_and_persists() {
+    let (dir, player, mut session) = make_test_session();
+
+    let splitter_before = session.rect("sidebar-splitter").expect("splitter initial");
+    let right_before = session.rect("right-tab-script").expect("right tab initial");
+    assert!((splitter_before.width - 8.0).abs() < 0.5);
+
+    // 1. Drag right by +110 DIP
+    session.drag("sidebar-splitter", 110.0);
+    let splitter_after = session
+        .rect("sidebar-splitter")
+        .expect("splitter moved right");
+    let right_after = session
+        .rect("right-tab-script")
+        .expect("right tab moved right");
+    let lt3_after = session
+        .rect("left-tab-params")
+        .expect("left tab 3 moved right");
+    assert!(
+        (splitter_after.x - splitter_before.x - 110.0).abs() < 1.0,
+        "splitter should shift +110 DIP (before={splitter_before:?}, after={splitter_after:?})"
+    );
+    assert!(lt3_after.x + lt3_after.width <= splitter_after.x + 0.5);
+    assert!(splitter_after.x + splitter_after.width <= right_after.x + 0.5);
+    assert!(right_after.x > right_before.x + 100.0);
+
+    // 2. Drag far left -> clamps to MIN_LEFT_PANE_WIDTH (280.0) and parameter tab controls fit cleanly
+    session.drag("sidebar-splitter", -1000.0);
+    assert!((session.state().left_pane_width.get() - 280.0).abs() < 0.5);
+    session.click("left-tab-params");
+    let splitter_min = session.rect("sidebar-splitter").expect("splitter at min");
+    let temp_inc = session.rect("temp-inc-btn").expect("temp-inc-btn at min");
+    assert!(
+        temp_inc.x + temp_inc.width <= splitter_min.x + 0.5,
+        "temp-inc-btn overflows min left pane: temp_inc={temp_inc:?}, splitter={splitter_min:?}"
+    );
+
+    // 3. Drag far right -> clamps so right pane keeps >= 440.0 DIP
+    session.drag("sidebar-splitter", 2000.0);
+    let splitter_max = session.rect("sidebar-splitter").expect("splitter at max");
+    let right_max = session.rect("right-tab-script").expect("right tab at max");
+    assert!(splitter_max.x + splitter_max.width <= right_max.x + 0.5);
+    let right_pane_avail = 1120.0 - 12.0 - right_max.x;
+    assert!(
+        right_pane_avail >= 439.0,
+        "right pane shrank below 440 DIP: {right_pane_avail}"
+    );
+
+    // 4. Drag to 440.0 DIP, verify settings.json persisted and restores on new AppState
+    session
+        .drag("sidebar-splitter", -1000.0)
+        .drag("sidebar-splitter", 160.0);
+    let expected_w = session.state().left_pane_width.get();
+    assert!((expected_w - 440.0).abs() < 0.5);
+    assert!(dir.path().join("settings.json").exists());
+
+    let reloaded_storage = StorageManager::with_dir(
+        dir.path().to_path_buf(),
+        Arc::new(HeadlessPlatformServices::default()),
+    );
+    let reloaded_state =
+        AppState::with_deps(Arc::new(MockTtsClient::default()), player, reloaded_storage);
+    assert!((reloaded_state.left_pane_width.get() - expected_w).abs() < 0.5);
+}

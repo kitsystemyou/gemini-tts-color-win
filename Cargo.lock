@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "amaterasu"
 version = "0.1.0"
-source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#738277b41ebfba0a4c9c665045bbe5c3e7818262"
+source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#4042689447bc33baea33153fcf2fcbacbb75a35c"
 dependencies = [
  "amaterasu-backend",
  "amaterasu-core",
@@ -16,7 +16,7 @@ dependencies = [
 [[package]]
 name = "amaterasu-backend"
 version = "0.1.0"
-source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#738277b41ebfba0a4c9c665045bbe5c3e7818262"
+source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#4042689447bc33baea33153fcf2fcbacbb75a35c"
 dependencies = [
  "amaterasu-core",
  "amaterasu-ui",
@@ -25,12 +25,12 @@ dependencies = [
 [[package]]
 name = "amaterasu-core"
 version = "0.1.0"
-source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#738277b41ebfba0a4c9c665045bbe5c3e7818262"
+source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#4042689447bc33baea33153fcf2fcbacbb75a35c"
 
 [[package]]
 name = "amaterasu-layout"
 version = "0.1.0"
-source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#738277b41ebfba0a4c9c665045bbe5c3e7818262"
+source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#4042689447bc33baea33153fcf2fcbacbb75a35c"
 dependencies = [
  "amaterasu-core",
 ]
@@ -38,7 +38,7 @@ dependencies = [
 [[package]]
 name = "amaterasu-ui"
 version = "0.1.0"
-source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#738277b41ebfba0a4c9c665045bbe5c3e7818262"
+source = "git+https://github.com/kitsystemyou/amaterasu?branch=main#4042689447bc33baea33153fcf2fcbacbb75a35c"
 dependencies = [
  "amaterasu-core",
  "amaterasu-layout",

@@ -8,11 +8,15 @@ use crate::audio::{PLAYBACK_SPEEDS, compute_waveform_sparkline, format_time, wav
 use crate::gemini::{AVAILABLE_MODELS, LANGUAGE_OPTIONS, SpeakerConfig};
 use crate::presets::{AudioTagCategory, PRESETS, find_preset, tags_for_category};
 use crate::state::{AppMsg, AppState, InputBuffer, LeftTab, RightTab};
-use crate::storage::{ApiKeySource, default_wav_export_filename};
+use crate::storage::{ApiKeySource, AppSettings, default_wav_export_filename};
 use crate::voices::{VOICE_LIST, VoiceCategory, filter_voices, find_voice};
 
 pub const HOTKEY_GENERATE: u32 = 1;
 const AI_STUDIO_KEY_URL: &str = "https://aistudio.google.com/app/apikey";
+const MIN_LEFT_PANE_WIDTH: f32 = 280.0;
+const MIN_RIGHT_PANE_WIDTH: f32 = 440.0;
+const SPLITTER_WIDTH: f32 = 8.0;
+const MAIN_COLS_GAP: f32 = 2.0;
 
 fn no_shrink(mut node: ViewNode) -> ViewNode {
     node.style.flex_shrink = 0.0;
@@ -146,11 +150,47 @@ fn handle_message(state: &AppState, msg: AppMsg) {
 }
 
 fn render_window(state: &AppState, ctx: &RenderContext) -> WindowView {
+    let max_left =
+        (ctx.viewport.width - 24.0 - (SPLITTER_WIDTH + MAIN_COLS_GAP * 2.0) - MIN_RIGHT_PANE_WIDTH)
+            .max(MIN_LEFT_PANE_WIDTH);
+    let effective_left_w = state
+        .left_pane_width
+        .get()
+        .clamp(MIN_LEFT_PANE_WIDTH, max_left);
+
+    let width_drag_sig = state.left_pane_width.clone();
+    let width_end_sig = state.left_pane_width.clone();
+    let storage_end = state.storage.clone();
+    let banner_end = state.status_banner.clone();
+
+    let sidebar_splitter = v_splitter()
+        .key("sidebar-splitter")
+        .a11y_label("サイドバー幅調整ハンドル")
+        .width(SPLITTER_WIDTH)
+        .on_drag(move |delta| {
+            width_drag_sig.update(|w| {
+                let cur = w.clamp(MIN_LEFT_PANE_WIDTH, max_left);
+                *w = (cur + delta).clamp(MIN_LEFT_PANE_WIDTH, max_left);
+            });
+        })
+        .on_drag_end(move || {
+            let clamped = width_end_sig.get().clamp(MIN_LEFT_PANE_WIDTH, max_left);
+            if (width_end_sig.get() - clamped).abs() > 0.01 {
+                width_end_sig.set(clamped);
+            }
+            if let Err(err) = storage_end.save_settings(&AppSettings {
+                left_pane_width: clamped,
+            }) {
+                banner_end.set(format!("[警告] 設定保存失敗: {err}"));
+            }
+        });
+
     let mut main_cols = h_stack()
-        .gap(12.0)
+        .gap(MAIN_COLS_GAP)
         .flex_grow(1.0)
         .width_percent(100.0)
-        .child(render_left_pane(state))
+        .child(render_left_pane(state, effective_left_w))
+        .child(sidebar_splitter)
         .child(render_right_pane(state));
     main_cols.style.min_height = 220.0;
 
@@ -393,7 +433,7 @@ fn make_validate_handler(state: &AppState) -> impl Fn() + 'static {
     }
 }
 
-fn render_left_pane(state: &AppState) -> ViewNode {
+fn render_left_pane(state: &AppState, width: f32) -> ViewNode {
     let active_tab = state.left_tab.get();
     let tab_sig_1 = state.left_tab.clone();
     let tab_sig_2 = state.left_tab.clone();
@@ -434,10 +474,10 @@ fn render_left_pane(state: &AppState) -> ViewNode {
 
     v_stack()
         .style(LayoutStyle {
-            width: Dimension::Px(370.0),
-            min_width: 310.0,
+            width: Dimension::Px(width),
+            min_width: MIN_LEFT_PANE_WIDTH,
             min_height: 180.0,
-            flex_shrink: 0.15,
+            flex_shrink: 0.0,
             gap: 6.0,
             ..Default::default()
         })
@@ -854,14 +894,14 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
         .flex_grow(1.0)
         .child(
             toolbar_row(4.0, 32.0)
-                .child(no_shrink(label(format!("Temp ({temp:.2})")).width(104.0)))
+                .child(no_shrink(label(format!("Temp ({temp:.2})")).width(96.0)))
                 .child(fixed_btn(
                     button("-0.05").key("temp-dec-btn").on_click(move || {
                         let next = (temp_dec.get() - 0.05).clamp(0.0, 2.0);
                         temp_dec.set(next);
                         temp_dec_str.set_programmatic(format!("{next:.2}"));
                     }),
-                    60.0,
+                    54.0,
                     32.0,
                 ))
                 .child(temp_in)
@@ -871,17 +911,17 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                         temp_inc.set(next);
                         temp_inc_str.set_programmatic(format!("{next:.2}"));
                     }),
-                    60.0,
+                    54.0,
                     32.0,
                 )),
         )
         .child(
-            toolbar_row(8.0, 32.0)
+            toolbar_row(6.0, 32.0)
                 .child(no_shrink(
                     checkbox("Top-P 有効", use_top_p)
                         .key("use-top-p-check")
                         .a11y_label("Top-P を有効化")
-                        .width(156.0)
+                        .width(146.0)
                         .on_toggle(move |checked| use_top_p_sig.set(checked)),
                 ))
                 .child(
@@ -893,8 +933,8 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 ),
         )
         .child(
-            toolbar_row(8.0, 32.0)
-                .child(no_shrink(label("Top-K (1..64):").width(156.0)))
+            toolbar_row(6.0, 32.0)
+                .child(no_shrink(label("Top-K (1..64):").width(146.0)))
                 .child(
                     bound_text_input("top-k-input", &state.top_k_input)
                         .placeholder("未指定")
@@ -904,8 +944,8 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 ),
         )
         .child(
-            toolbar_row(8.0, 32.0)
-                .child(no_shrink(label("Seed (整数):").width(156.0)))
+            toolbar_row(6.0, 32.0)
+                .child(no_shrink(label("Seed (整数):").width(146.0)))
                 .child(
                     bound_text_input("seed-input", &state.seed_input)
                         .placeholder("未指定")
@@ -915,12 +955,12 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 ),
         )
         .child(
-            toolbar_row(8.0, 32.0)
+            toolbar_row(6.0, 32.0)
                 .child(no_shrink(
                     checkbox("Presence Penalty", use_pp)
                         .key("use-pp-check")
                         .a11y_label("Presence Penalty 有効化")
-                        .width(156.0)
+                        .width(146.0)
                         .on_toggle(move |checked| use_pp_sig.set(checked)),
                 ))
                 .child(
@@ -932,12 +972,12 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 ),
         )
         .child(
-            toolbar_row(8.0, 32.0)
+            toolbar_row(6.0, 32.0)
                 .child(no_shrink(
                     checkbox("Frequency Penalty", use_fp)
                         .key("use-fp-check")
                         .a11y_label("Frequency Penalty 有効化")
-                        .width(156.0)
+                        .width(146.0)
                         .on_toggle(move |checked| use_fp_sig.set(checked)),
                 ))
                 .child(
@@ -949,8 +989,8 @@ fn render_left_parameters(state: &AppState) -> ViewNode {
                 ),
         )
         .child(
-            toolbar_row(8.0, 32.0)
-                .child(no_shrink(label("Max Tokens:").width(156.0)))
+            toolbar_row(6.0, 32.0)
+                .child(no_shrink(label("Max Tokens:").width(146.0)))
                 .child(
                     bound_text_input("max-tokens-input", &state.max_tokens_input)
                         .placeholder("未指定 (上限 16384)")
@@ -1038,7 +1078,7 @@ fn render_right_pane(state: &AppState) -> ViewNode {
         .child(tabs)
         .child(divider())
         .child(body);
-    pane.style.min_width = 480.0;
+    pane.style.min_width = MIN_RIGHT_PANE_WIDTH;
     pane.style.min_height = 180.0;
     pane
 }
