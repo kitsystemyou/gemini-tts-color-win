@@ -388,3 +388,75 @@ fn headless_ui_sidebar_splitter_drag_resizes_clamps_and_persists() {
         AppState::with_deps(Arc::new(MockTtsClient::default()), player, reloaded_storage);
     assert!((reloaded_state.left_pane_width.get() - expected_w).abs() < 0.5);
 }
+
+#[test]
+fn headless_ui_modern_rounded_styles_applied() {
+    let (_dir, _player, mut session) = make_test_session();
+
+    // Surface cards
+    for card_key in ["left-pane-card", "right-pane-card"] {
+        let card = session
+            .node(card_key)
+            .unwrap_or_else(|| panic!("missing surface card '{card_key}'"));
+        assert!(card.props.surface_fill);
+        assert_eq!(card.props.corner_style, CornerStyle::Rounded(12));
+    }
+
+    // Header & status pills/badges
+    let status = session.node("status-banner").expect("status-banner");
+    assert!(status.props.surface_fill);
+    assert_eq!(status.props.corner_style, CornerStyle::Rounded(8));
+
+    let env_badge = session.node("env-badge").expect("env-badge");
+    assert!(env_badge.props.surface_fill);
+    assert_eq!(env_badge.props.corner_style, CornerStyle::Pill);
+
+    let key_badge = session.node("api-key-status").expect("api-key-status");
+    assert!(key_badge.props.surface_fill);
+    assert_eq!(key_badge.props.corner_style, CornerStyle::Pill);
+
+    // Primary CTA, tabs, presets, tags
+    let gen_btn = session.node("generate-btn").expect("generate-btn");
+    assert_eq!(gen_btn.props.corner_style, CornerStyle::Pill);
+    assert_eq!(gen_btn.props.variant, VisualVariant::Accent);
+
+    let left_tab_1 = session.node("left-tab-model").expect("left-tab-model");
+    assert_eq!(left_tab_1.props.corner_style, CornerStyle::Pill);
+    assert_eq!(left_tab_1.props.variant, VisualVariant::Accent);
+
+    let left_tab_2 = session
+        .node("left-tab-director")
+        .expect("left-tab-director");
+    assert_eq!(left_tab_2.props.corner_style, CornerStyle::Pill);
+    assert_eq!(left_tab_2.props.variant, VisualVariant::Subtle);
+
+    let preset_btn = session.node("preset-btn-news").expect("preset-btn-news");
+    assert_eq!(preset_btn.props.corner_style, CornerStyle::Pill);
+    assert_eq!(preset_btn.props.variant, VisualVariant::Outline);
+
+    let tag_btn = session
+        .node("tag-btn-excitedly")
+        .expect("tag-btn-excitedly");
+    assert_eq!(tag_btn.props.corner_style, CornerStyle::Pill);
+
+    let theme_btn = session.node("theme-toggle-btn").expect("theme-toggle-btn");
+    assert_eq!(theme_btn.props.corner_style, CornerStyle::Pill);
+
+    // Player tab: circle transport buttons & pill play/save/waveform badge
+    session.click("right-tab-player");
+    let play_btn = session.node("play-pause-btn").expect("play-pause-btn");
+    assert_eq!(play_btn.props.corner_style, CornerStyle::Pill);
+    assert_eq!(play_btn.props.variant, VisualVariant::Accent);
+
+    for circle_key in ["stop-btn", "seek-back-btn", "seek-fwd-btn"] {
+        let btn = session
+            .node(circle_key)
+            .unwrap_or_else(|| panic!("missing circle button '{circle_key}'"));
+        assert_eq!(btn.props.corner_style, CornerStyle::Circle);
+    }
+
+    let waveform = session.node("waveform-label").expect("waveform-label");
+    assert!(waveform.props.surface_fill);
+    assert_eq!(waveform.props.corner_style, CornerStyle::Rounded(10));
+    assert!(waveform.props.text.contains("波形:"));
+}
